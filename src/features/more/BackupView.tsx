@@ -195,7 +195,7 @@ export default function BackupView() {
       )}
 
       <Text style={s.note}>
-        Security note: Your Gemini API key is never included in exported backup files. Document Vault attachments stay inside private app storage on your device.
+        Security note: Document Vault and PDF note attachments stay inside private app storage on your device and are not embedded in JSON backup files.
       </Text>
     </ScrollView>
   );

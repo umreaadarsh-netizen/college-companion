@@ -242,7 +242,8 @@ export async function buildAppContext(now: Date = new Date()): Promise<string> {
     .map((n) => {
       const unitName = notesData.units.find((u) => u.id === n.unitId)?.name || '';
       const snippet = (n.body || '').replace(/\s+/g, ' ').trim().slice(0, 240);
-      return `  - [${n.subject}${unitName ? ' / ' + unitName : ''}] ${n.title}${snippet ? ': ' + snippet : ''}`;
+      const att = n.attachment ? ` [PDF/File: ${n.attachment.name}]` : '';
+      return `  - [${n.subject}${unitName ? ' / ' + unitName : ''}] ${n.title}${att}${snippet ? ': ' + snippet : ''}`;
     });
 
   const docItems = docsData.docs.slice(0, 12).map((d) => {
