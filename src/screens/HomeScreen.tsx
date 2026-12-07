@@ -2,8 +2,11 @@ import React, { useCallback, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Modal, TextInput, Image, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
+import { Batch } from '../constants/timetable';
+import { loadCustomSchedule } from '../utils/schedule';
 import NextClassCard from '../components/NextClassCard';
 import LaterToday from '../components/LaterToday';
 import UpcomingDates from '../components/UpcomingDates';
@@ -25,8 +28,16 @@ export default function HomeScreen() {
   const [edit, setEdit] = useState(false);
   const [form, setForm] = useState<Profile>(defaultProfile);
   const [layout, setLayout] = useState<Item[]>(defaultLayout);
+  const [batch, setBatch] = useState<Batch>('A');
 
-  useFocusEffect(useCallback(() => { loadProfile().then(setP); loadLayout().then(setLayout); }, []));
+  useFocusEffect(
+    useCallback(() => {
+      loadProfile().then(setP);
+      loadLayout().then(setLayout);
+      loadCustomSchedule().catch(() => {});
+      AsyncStorage.getItem('batch_v1').then((b) => { if (b === 'A' || b === 'B') setBatch(b); }).catch(() => {});
+    }, [])
+  );
 
   function openEdit() { setForm(p); setEdit(true); }
 
@@ -93,7 +104,7 @@ export default function HomeScreen() {
     <SafeAreaView style={styles.safe}>
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         {/* header */}
-        <View style={styles.header}>
+        <View style={styles.headerCard}>
           <View style={{ flex: 1, paddingRight: 12 }}>
             <Text style={styles.greet}>{greeting()},</Text>
             <Text style={styles.name} numberOfLines={1} adjustsFontSizeToFit>{p.name}</Text>
@@ -101,7 +112,12 @@ export default function HomeScreen() {
               {p.college}
               <Text style={styles.roll}>{'   |   '}{p.rollNo}</Text>
             </Text>
-            <Text style={styles.branch}>{p.branch}</Text>
+            <View style={styles.metaPills}>
+              <View style={styles.metaPill}><Text style={styles.metaPillText}>{p.branch}</Text></View>
+              <View style={[styles.metaPill, { backgroundColor: '#1D2B4A', borderColor: '#2979FF44' }]}>
+                <Text style={[styles.metaPillText, { color: '#9DB8FF' }]}>Sem I • Batch {batch}</Text>
+              </View>
+            </View>
           </View>
           <TouchableOpacity activeOpacity={0.85} onPress={openEdit}>
             {p.photo ? (
@@ -125,8 +141,8 @@ export default function HomeScreen() {
         )}
 
         <TouchableOpacity activeOpacity={0.8} style={styles.customize} onPress={() => nav.navigate('More', { open: 'customize' })}>
-          <Ionicons name="options-outline" size={18} color={colors.textDim} />
-          <Text style={styles.customizeText}>Customize Home</Text>
+          <Ionicons name="options-outline" size={16} color={colors.accent} />
+          <Text style={styles.customizeText}>Customize Home Layout</Text>
         </TouchableOpacity>
       </ScrollView>
 
@@ -177,20 +193,44 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   scroll: { padding: 20, paddingBottom: 40 },
-  header: { flexDirection: 'row', alignItems: 'center', marginTop: 6, marginBottom: 20 },
-  greet: { color: colors.textDim, fontSize: 14 },
-  name: { color: colors.text, fontSize: 26, fontWeight: '800', marginTop: 2 },
-  college: { color: colors.accent, fontSize: 14, fontWeight: '700', marginTop: 4 },
+  headerCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: colors.card,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 16,
+    marginTop: 4,
+    marginBottom: 18,
+  },
+  greet: { color: colors.textDim, fontSize: 13, fontWeight: '600' },
+  name: { color: colors.text, fontSize: 23, fontWeight: '900', marginTop: 2, letterSpacing: 0.3 },
+  college: { color: colors.accent, fontSize: 13, fontWeight: '700', marginTop: 4 },
   roll: { color: colors.text, fontWeight: '700', letterSpacing: 0.5 },
-  branch: { color: colors.textDim, fontSize: 13, marginTop: 2 },
+  metaPills: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 8 },
+  metaPill: { backgroundColor: colors.surface, borderRadius: 8, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 8, paddingVertical: 3, marginRight: 6, marginBottom: 2 },
+  metaPillText: { color: colors.textDim, fontSize: 11, fontWeight: '700' },
   avatar: { width: 60, height: 60, borderRadius: 30, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
   avatarText: { color: '#fff', fontSize: 20, fontWeight: '800' },
-  badge: { position: 'absolute', right: -2, bottom: -2, width: 22, height: 22, borderRadius: 11, backgroundColor: '#3A3A4A', borderWidth: 2, borderColor: colors.background, alignItems: 'center', justifyContent: 'center' },
-  tiles: { flexDirection: 'row', marginBottom: 22 },
+  badge: { position: 'absolute', right: -2, bottom: -2, width: 22, height: 22, borderRadius: 11, backgroundColor: '#3A3A4A', borderWidth: 2, borderColor: colors.card, alignItems: 'center', justifyContent: 'center' },
+  tiles: { flexDirection: 'row', marginBottom: 20 },
   allOff: { alignItems: 'center', paddingVertical: 40 },
   allOffText: { color: colors.textDim, fontSize: 14, marginTop: 10 },
-  customize: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', height: 44, marginTop: 6 },
-  customizeText: { color: colors.textDim, fontSize: 13, fontWeight: '700', marginLeft: 8 },
+  customize: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    alignSelf: 'center',
+    backgroundColor: colors.card,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: 16,
+    height: 42,
+    marginTop: 6,
+  },
+  customizeText: { color: colors.accent, fontSize: 13, fontWeight: '700', marginLeft: 8 },
   tile: { flex: 1, alignItems: 'center', backgroundColor: colors.card, borderRadius: 16, borderWidth: 1, borderColor: colors.border, paddingVertical: 12, marginHorizontal: 4 },
   tileIcon: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
   tileText: { color: colors.text, fontSize: 11, fontWeight: '700' },

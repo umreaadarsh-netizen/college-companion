@@ -9,11 +9,13 @@ import TimetableView from '../features/academics/TimetableView';
 import DatesView from '../features/academics/DatesView';
 import CgpaView from '../features/academics/CgpaView';
 import AssignmentsView from '../features/assignments/AssignmentsView';
+import CoverPageView from '../features/study/CoverPageView';
 
 const items = [
   { id: 'timetable', title: 'Timetable', sub: 'Your weekly class schedule', icon: 'calendar', color: '#2979FF', ready: true },
   { id: 'attendance', title: 'Attendance', sub: 'Subjects, calendar history, classes left', icon: 'checkmark-done-circle', color: '#00E676', ready: true },
   { id: 'assignments', title: 'Assignments', sub: 'Deadlines and submissions', icon: 'document-attach', color: '#FF9100', ready: true },
+  { id: 'cover', title: 'Cover Page PDF', sub: 'Printable front pages for files & assignments', icon: 'document', color: '#EC407A', ready: true },
   { id: 'exams', title: 'Exams & Dates', sub: 'Academic calendar and countdowns', icon: 'ribbon', color: '#AB47BC', ready: true },
   { id: 'cgpa', title: 'CGPA / SGPA', sub: 'Calculate and track your grades', icon: 'stats-chart', color: '#FFC400', ready: true },
 ];
@@ -51,6 +53,8 @@ export default function AcademicsScreen() {
         <CgpaView />
       ) : view === 'assignments' ? (
         <AssignmentsView />
+      ) : view === 'cover' ? (
+        <CoverPageView />
       ) : (
         <ScrollView contentContainerStyle={{ padding: 20, paddingTop: 6 }} showsVerticalScrollIndicator={false}>
           {items.map((it) => (
@@ -69,7 +73,7 @@ export default function AcademicsScreen() {
                 <Text style={styles.cSub}>{it.sub}</Text>
               </View>
               {it.ready ? (
-                <Ionicons name="chevron-forward" size={22} color={colors.textDim} />
+                <View style={styles.chev}><Ionicons name="chevron-forward" size={18} color={colors.textDim} /></View>
               ) : (
                 <View style={styles.soon}><Text style={styles.soonText}>Soon</Text></View>
               )}
@@ -86,10 +90,11 @@ const styles = StyleSheet.create({
   top: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingTop: 12, paddingBottom: 14 },
   back: { marginRight: 10, marginLeft: -6, width: 38, height: 38, alignItems: 'center', justifyContent: 'center' },
   title: { color: colors.text, fontSize: 28, fontWeight: '800' },
-  card: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.card, borderRadius: 18, borderWidth: 1, borderColor: colors.border, padding: 16, marginBottom: 12 },
-  icon: { width: 52, height: 52, borderRadius: 15, alignItems: 'center', justifyContent: 'center', marginRight: 14 },
-  cTitle: { color: colors.text, fontSize: 17, fontWeight: '700' },
-  cSub: { color: colors.textDim, fontSize: 13, marginTop: 3 },
+  card: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.card, borderRadius: 20, borderWidth: 1, borderColor: colors.border, padding: 15, marginBottom: 11 },
+  icon: { width: 50, height: 50, borderRadius: 15, alignItems: 'center', justifyContent: 'center', marginRight: 14 },
+  cTitle: { color: colors.text, fontSize: 16.5, fontWeight: '700' },
+  cSub: { color: colors.textDim, fontSize: 12.5, marginTop: 3 },
+  chev: { width: 30, height: 30, borderRadius: 10, backgroundColor: '#1E1E2A', alignItems: 'center', justifyContent: 'center', marginLeft: 6 },
   soon: { backgroundColor: colors.border, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4 },
   soonText: { color: colors.textDim, fontSize: 12, fontWeight: '700' },
 });
