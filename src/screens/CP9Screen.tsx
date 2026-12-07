@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity, ScrollView, TextInput, Image, Alert,
-  KeyboardAvoidingView, Platform, ActivityIndicator, Linking, Animated, Switch,
+  KeyboardAvoidingView, Platform, ActivityIndicator, Animated, Switch,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/native';
@@ -21,7 +21,7 @@ import { Cp9Action, describeAction, executeCp9Action, parseActionFromReply } fro
 import { loadCustomSchedule } from '../utils/schedule';
 import {
   GEMINI_MODEL, ErrorKind, GeminiError, Msg,
-  getKey, setKey, clearKey, testModel, ask, isProxyMode, getProxyUrl, speechCleanText,
+  testModel, ask, speechCleanText,
 } from '../utils/gemini';
 
 type UiMsg = {
@@ -131,8 +131,6 @@ export default function CP9Screen() {
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
 
-  const proxyMode = isProxyMode();
-  const [key, setKeyState] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [settings, setSettings] = useState<Settings>({ style: 'short', autoSpeak: false });
   const [msgs, setMsgs] = useState<UiMsg[]>([]);
@@ -146,14 +144,9 @@ export default function CP9Screen() {
   const [speakingId, setSpeakingId] = useState<string | null>(null);
 
   const [showSettings, setShowSettings] = useState(false);
-  const [editingKey, setEditingKey] = useState(false);
-  const [keyInput, setKeyInput] = useState('');
-  const [keyBusy, setKeyBusy] = useState(false);
-  const [keyError, setKeyError] = useState('');
+  const [serviceError, setServiceError] = useState('');
   const [copied, setCopied] = useState<string | null>(null);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
-
-  const connected = proxyMode || Boolean(key);
 
   useEffect(() => {
     return () => {
@@ -171,10 +164,6 @@ export default function CP9Screen() {
   useEffect(() => {
     let active = true;
     (async () => {
-      const k = await getKey();
-      if (!active) return;
-      setKeyState(k);
-
       let savedStyle: Settings['style'] = 'short';
       let savedAutoSpeak = false;
       try {
@@ -193,17 +182,15 @@ export default function CP9Screen() {
 
       if (active) setSettings({ style: savedStyle, autoSpeak: savedAutoSpeak });
 
-      if (proxyMode || k) {
-        testModel(k).catch((e: any) => {
-          if (active && e instanceof GeminiError && e.kind === 'auth') {
-            setKeyError(e.message);
-          }
-        });
-      }
+      testModel(null).catch((e: any) => {
+        if (active && e instanceof GeminiError && e.kind === 'auth') {
+          setServiceError(e.message);
+        }
+      });
       if (active) setReady(true);
     })();
     return () => { active = false; };
-  }, [proxyMode]);
+  }, []);
 
   useEffect(() => {
     const id = setTimeout(() => {
@@ -257,8 +244,7 @@ export default function CP9Screen() {
 
   // ---------- voice recording ----------
   async function startVoice() {
-    if (busy || recording || !connected) {
-      if (!connected) setShowSettings(true);
+    if (busy || recording) {
       return;
     }
     try {
@@ -303,45 +289,6 @@ export default function CP9Screen() {
     } catch {
       Alert.alert('Voice failed', 'Could not read recorded audio. Please try again.');
     }
-  }
-
-  // ---------- key validation ----------
-  async function handleSaveKey() {
-    const k = keyInput.trim();
-    if (k.length < 20) {
-      setKeyError('That does not look like a full Gemini API key. Copy it again from Google AI Studio.');
-      return;
-    }
-    setKeyBusy(true);
-    setKeyError('');
-    try {
-      await testModel(k);
-      await setKey(k);
-      setKeyState(k);
-      setKeyInput('');
-      setEditingKey(false);
-      setShowSettings(false);
-    } catch (e: any) {
-      setKeyError(e && e.message ? e.message : "Your API key can't use this model. Please replace your key.");
-    } finally {
-      setKeyBusy(false);
-    }
-  }
-
-  function handleRemoveKey() {
-    Alert.alert('Remove your key?', 'CP9 will stop working until you add a key again.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Remove',
-        style: 'destructive',
-        onPress: async () => {
-          await clearKey();
-          setKeyState(null);
-          setEditingKey(false);
-          setKeyError('');
-        },
-      },
-    ]);
   }
 
   // ---------- photo & diagram ----------
@@ -413,10 +360,6 @@ export default function CP9Screen() {
     const isDiagram = !retry && !voiceAudio && Boolean(attachedImg) && diagramMode;
 
     if (!t && !attachedImg && !voiceAudio) return;
-    if (!connected) {
-      setShowSettings(true);
-      return;
-    }
 
     busyRef.current = true;
     setBusy(true);
@@ -475,7 +418,7 @@ export default function CP9Screen() {
       });
 
       const system = await buildSystem(settings.style);
-      const replyText = await ask(key, system, hist);
+      const replyText = await ask(null, system, hist);
 
       const parsed = parseActionFromReply(replyText);
       const botId = uid();
@@ -555,9 +498,6 @@ export default function CP9Screen() {
 
   if (!ready) return <SafeAreaView edges={['top', 'left', 'right']} style={s.safe} />;
 
-  const needsSetup = !connected;
-  const showKeyEditor = !key || editingKey;
-
   // ================= SETTINGS =================
   const settingsView = (
     <ScrollView
@@ -565,122 +505,46 @@ export default function CP9Screen() {
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
     >
-      {proxyMode ? (
-        <View>
-          <Text style={s.group}>BACKEND PROXY</Text>
-          <View style={s.box}>
-            <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-              <Ionicons name="shield-checkmark" size={22} color="#00E676" />
-              <Text style={s.keySaved}>Connected via secure server proxy</Text>
-            </View>
-            <Text style={[s.help, { marginTop: 8 }]}>
-              Endpoint: {getProxyUrl()}{'\n'}Your Gemini API key stays on the server and is never stored in the app bundle.
-            </Text>
+      {serviceError !== '' && <Text style={[s.error, { marginBottom: 12 }]}>{serviceError}</Text>}
+
+      <View>
+        <Text style={s.group}>VOICE & AUDIO</Text>
+        <View style={[s.box, { flexDirection: 'row', alignItems: 'center' }]}>
+          <View style={{ flex: 1, paddingRight: 10 }}>
+            <Text style={{ color: colors.text, fontSize: 14, fontWeight: '700' }}>Auto-speak replies</Text>
+            <Text style={s.help}>Read every CP9 answer aloud automatically (voice questions always reply aloud).</Text>
           </View>
+          <Switch
+            value={settings.autoSpeak}
+            onValueChange={(v) => saveSettings({ ...settings, autoSpeak: v })}
+            trackColor={{ false: '#2A2A38', true: PURPLE + '99' }}
+            thumbColor={settings.autoSpeak ? PURPLE : '#8E8E9A'}
+          />
         </View>
-      ) : (
-        <View>
-          <Text style={s.group}>GEMINI API KEY</Text>
-          {!showKeyEditor && key ? (
-            <View style={s.box}>
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <Ionicons name="shield-checkmark" size={22} color="#00E676" />
-                <Text style={s.keySaved}>Key saved securely on device (ends in {key.slice(-4)})</Text>
-              </View>
-              <View style={{ flexDirection: 'row', marginTop: 12 }}>
-                <TouchableOpacity style={[s.smallBtn, { flex: 1 }]} onPress={() => { setEditingKey(true); setKeyError(''); }}>
-                  <Text style={s.smallBtnText}>Replace key</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={[s.smallBtn, { flex: 1, marginLeft: 10 }]} onPress={handleRemoveKey}>
-                  <Text style={[s.smallBtnText, { color: '#FF5252' }]}>Remove key</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          ) : (
-            <View style={s.box}>
-              <Text style={s.help}>
-                1. Open Google AI Studio and create a free API key.{'\n'}
-                2. Paste it below. On mobile it is saved in encrypted storage.{'\n'}
-                {'\n'}Or configure EXPO_PUBLIC_AI_PROXY_URL to route through the backend proxy instead.
+
+        <Text style={[s.group, { marginTop: 22 }]}>ANSWER STYLE</Text>
+        <View style={{ flexDirection: 'row' }}>
+          {(['short', 'detailed'] as const).map((st) => (
+            <TouchableOpacity
+              key={st}
+              onPress={() => saveSettings({ ...settings, style: st })}
+              style={[s.styleBtn, settings.style === st && { backgroundColor: PURPLE, borderColor: PURPLE }]}
+            >
+              <Text style={{ color: settings.style === st ? '#fff' : colors.text, fontWeight: '800' }}>
+                {st === 'short' ? 'Short & concise' : 'Detailed step-by-step'}
               </Text>
-              {Platform.OS === 'web' && (
-                <Text style={[s.help, { color: '#FFC400', marginTop: 8 }]}>
-                  Web note: For security, keys entered in the browser are kept in session memory only. Use the backend proxy (`npm run proxy`) for persistent web setup.
-                </Text>
-              )}
-              <TouchableOpacity style={s.linkBtn} onPress={() => Linking.openURL('https://aistudio.google.com/apikey')}>
-                <Ionicons name="open-outline" size={16} color={colors.accent} />
-                <Text style={s.linkText}>Get a free key (aistudio.google.com)</Text>
-              </TouchableOpacity>
-              <TextInput
-                style={s.input}
-                value={keyInput}
-                onChangeText={setKeyInput}
-                placeholder="Paste your Gemini API key here"
-                placeholderTextColor={colors.textDim}
-                autoCapitalize="none"
-                autoCorrect={false}
-                secureTextEntry
-              />
-              <View style={{ flexDirection: 'row', marginTop: 12 }}>
-                {editingKey && key && (
-                  <TouchableOpacity
-                    style={[s.smallBtn, { flex: 1, height: 50, marginRight: 10 }]}
-                    onPress={() => { setEditingKey(false); setKeyInput(''); setKeyError(''); }}
-                  >
-                    <Text style={s.smallBtnText}>Cancel</Text>
-                  </TouchableOpacity>
-                )}
-                <TouchableOpacity style={[s.primary, { flex: 1, marginTop: 0 }, keyBusy && { opacity: 0.6 }]} disabled={keyBusy} onPress={handleSaveKey}>
-                  {keyBusy ? <ActivityIndicator color="#fff" /> : <Text style={s.primaryText}>Verify & save key</Text>}
-                </TouchableOpacity>
-              </View>
-            </View>
-          )}
+            </TouchableOpacity>
+          ))}
         </View>
-      )}
-      {keyError !== '' && <Text style={s.error}>{keyError}</Text>}
 
-      {connected && (
-        <View>
-          <Text style={[s.group, { marginTop: 22 }]}>VOICE & AUDIO</Text>
-          <View style={[s.box, { flexDirection: 'row', alignItems: 'center' }]}>
-            <View style={{ flex: 1, paddingRight: 10 }}>
-              <Text style={{ color: colors.text, fontSize: 14, fontWeight: '700' }}>Auto-speak replies</Text>
-              <Text style={s.help}>Read every CP9 answer aloud automatically (voice questions always reply aloud).</Text>
-            </View>
-            <Switch
-              value={settings.autoSpeak}
-              onValueChange={(v) => saveSettings({ ...settings, autoSpeak: v })}
-              trackColor={{ false: '#2A2A38', true: PURPLE + '99' }}
-              thumbColor={settings.autoSpeak ? PURPLE : '#8E8E9A'}
-            />
-          </View>
-
-          <Text style={[s.group, { marginTop: 22 }]}>ANSWER STYLE</Text>
-          <View style={{ flexDirection: 'row' }}>
-            {(['short', 'detailed'] as const).map((st) => (
-              <TouchableOpacity
-                key={st}
-                onPress={() => saveSettings({ ...settings, style: st })}
-                style={[s.styleBtn, settings.style === st && { backgroundColor: PURPLE, borderColor: PURPLE }]}
-              >
-                <Text style={{ color: settings.style === st ? '#fff' : colors.text, fontWeight: '800' }}>
-                  {st === 'short' ? 'Short & concise' : 'Detailed step-by-step'}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-
-          <Text style={s.privacy}>
-            {`What you type, speak, and any photo you send goes to Google's Gemini to generate an answer. Avoid sending Aadhaar numbers, passwords, or private documents.`}
-          </Text>
-        </View>
-      )}
+        <Text style={s.privacy}>
+          {`What you type, speak, and any photo you send goes to Google's Gemini to generate an answer. Avoid sending Aadhaar numbers, passwords, or private documents.`}
+        </Text>
+      </View>
     </ScrollView>
   );
 
-  const canSend = Boolean(input.trim() || img) && !busy && !needsSetup;
+  const canSend = Boolean(input.trim() || img) && !busy;
 
   // ================= CHAT =================
   const chatView = (
@@ -711,24 +575,18 @@ export default function CP9Screen() {
               <Text style={s.helloSub}>
                 Ask by text, tap the Mic to speak in English or Hinglish, or snap a Free-Body / Physics diagram.
               </Text>
-              {needsSetup ? (
-                <TouchableOpacity style={s.primary} onPress={() => setShowSettings(true)}>
-                  <Text style={s.primaryText}>Connect Gemini to start</Text>
+              <View style={{ width: '100%', marginTop: 18 }}>
+                <TouchableOpacity style={[s.suggest, { borderColor: '#2979FF66', backgroundColor: '#141B30' }]} activeOpacity={0.8} onPress={() => addPhoto(true)}>
+                  <Text style={[s.suggestText, { color: '#9DB8FF' }]}>Analyze a Free-Body / Physics Diagram</Text>
+                  <Ionicons name="scan-outline" size={20} color="#9DB8FF" />
                 </TouchableOpacity>
-              ) : (
-                <View style={{ width: '100%', marginTop: 18 }}>
-                  <TouchableOpacity style={[s.suggest, { borderColor: '#2979FF66', backgroundColor: '#141B30' }]} activeOpacity={0.8} onPress={() => addPhoto(true)}>
-                    <Text style={[s.suggestText, { color: '#9DB8FF' }]}>Analyze a Free-Body / Physics Diagram</Text>
-                    <Ionicons name="scan-outline" size={20} color="#9DB8FF" />
+                {SUGGEST.map((x) => (
+                  <TouchableOpacity key={x.l} style={s.suggest} activeOpacity={0.8} onPress={() => (x.send ? send(x.l) : setInput(x.l))}>
+                    <Text style={s.suggestText}>{x.l}</Text>
+                    <Ionicons name={x.send ? 'arrow-up-circle' : 'create-outline'} size={20} color="#B39DFF" />
                   </TouchableOpacity>
-                  {SUGGEST.map((x) => (
-                    <TouchableOpacity key={x.l} style={s.suggest} activeOpacity={0.8} onPress={() => (x.send ? send(x.l) : setInput(x.l))}>
-                      <Text style={s.suggestText}>{x.l}</Text>
-                      <Ionicons name={x.send ? 'arrow-up-circle' : 'create-outline'} size={20} color="#B39DFF" />
-                    </TouchableOpacity>
-                  ))}
-                </View>
-              )}
+                ))}
+              </View>
             </View>
           )}
 
@@ -780,16 +638,10 @@ export default function CP9Screen() {
                       {(m.retryPrompt || m.retryImage) && (
                         <TouchableOpacity
                           onPress={() => send(undefined, { errorId: m.id, prompt: m.retryPrompt || '', image: m.retryImage })}
-                          style={[s.copyBtn, { marginRight: 16 }]}
+                          style={s.copyBtn}
                         >
                           <Ionicons name="refresh" size={15} color="#B39DFF" />
                           <Text style={[s.copyText, { color: '#B39DFF' }]}>Retry</Text>
-                        </TouchableOpacity>
-                      )}
-                      {(m.errorKind === 'auth' || !m.errorKind) && (
-                        <TouchableOpacity onPress={() => setShowSettings(true)} style={s.copyBtn}>
-                          <Ionicons name="settings-outline" size={15} color={colors.accent} />
-                          <Text style={s.copyText}>Open settings</Text>
                         </TouchableOpacity>
                       )}
                     </View>
@@ -836,7 +688,7 @@ export default function CP9Screen() {
         )}
       </View>
 
-      {msgs.length > 0 && connected && !busy && !recording && (
+      {msgs.length > 0 && !busy && !recording && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.quickBar} contentContainerStyle={{ paddingHorizontal: 12 }}>
           <TouchableOpacity style={[s.quickChip, { borderColor: '#2979FF66' }]} onPress={() => addPhoto(true)}>
             <Text style={[s.quickChipText, { color: '#9DB8FF' }]}>Scan Diagram</Text>
@@ -886,21 +738,21 @@ export default function CP9Screen() {
         </View>
       ) : (
         <View style={s.inputBar}>
-          <TouchableOpacity style={[s.attach, (busy || needsSetup) && { opacity: 0.5 }]} onPress={() => addPhoto(false)} disabled={busy || needsSetup}>
+          <TouchableOpacity style={[s.attach, busy && { opacity: 0.5 }]} onPress={() => addPhoto(false)} disabled={busy}>
             <Ionicons name="camera" size={21} color={colors.textDim} />
           </TouchableOpacity>
-          <TouchableOpacity style={[s.attach, (busy || needsSetup) && { opacity: 0.5 }]} onPress={startVoice} disabled={busy || needsSetup}>
+          <TouchableOpacity style={[s.attach, busy && { opacity: 0.5 }]} onPress={startVoice} disabled={busy}>
             <Ionicons name="mic" size={21} color="#B39DFF" />
           </TouchableOpacity>
           <TextInput
             style={s.textIn}
             value={input}
             onChangeText={setInput}
-            placeholder={needsSetup ? 'Connect Gemini in settings first' : 'Ask or tap Mic...'}
+            placeholder="Ask or tap Mic..."
             placeholderTextColor={colors.textDim}
             multiline
             maxLength={4000}
-            editable={!needsSetup && !busy}
+            editable={!busy}
           />
           <TouchableOpacity style={[s.send, !canSend && { opacity: 0.35 }]} onPress={() => send()} disabled={!canSend}>
             {busy ? <ActivityIndicator size="small" color="#fff" /> : <Ionicons name="arrow-up" size={22} color="#fff" />}
@@ -921,9 +773,9 @@ export default function CP9Screen() {
           <Text style={s.title}>{showSettings ? 'CP9 settings' : 'CP9'}</Text>
           {!showSettings && (
             <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 1 }}>
-              <View style={[s.statusDot, { backgroundColor: connected ? '#00E676' : '#FF5252' }]} />
+              <View style={[s.statusDot, { backgroundColor: '#00E676' }]} />
               <Text style={s.model} numberOfLines={1}>
-                {needsSetup ? 'Not connected' : (proxyMode ? 'Proxy • ' : '') + GEMINI_MODEL}
+                {GEMINI_MODEL}
               </Text>
             </View>
           )}

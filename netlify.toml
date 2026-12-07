@@ -1,0 +1,8 @@
+"$schema" = "https://open-api.netlify.com/netlify.schema.json"
+
+[build]
+  command = "node -e \"console.log('CP9 proxy ready')\""
+  publish = "netlify-public"
+
+[functions]
+  node_bundler = "esbuild"

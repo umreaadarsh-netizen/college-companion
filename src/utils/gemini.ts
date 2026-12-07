@@ -14,8 +14,12 @@ export type ErrorKind = 'network' | 'auth' | 'rate_limit' | 'content' | 'server'
 let memoryKey: string | null = null;
 let verifiedKeySig: string | null = null;
 
+// Hosted backend proxy keeps GEMINI_API_KEY off the mobile bundle and Git repo
+export const DEFAULT_PROXY_URL = 'https://cp9-college-companion.netlify.app';
+
 export function getProxyUrl(): string {
-  return (process.env.EXPO_PUBLIC_AI_PROXY_URL || '').trim().replace(/\/+$/, '');
+  const custom = (process.env.EXPO_PUBLIC_AI_PROXY_URL || '').trim();
+  return (custom || DEFAULT_PROXY_URL).replace(/\/+$/, '');
 }
 
 export function isProxyMode(): boolean {
@@ -67,13 +71,13 @@ function classifyError(status: number, text: string): { message: string; kind: E
   const t = text.toLowerCase();
   if (status === 503 && t.includes('gemini_api_key')) {
     return {
-      message: 'The AI backend proxy is missing GEMINI_API_KEY in its .env configuration.',
+      message: 'The AI backend service is missing GEMINI_API_KEY configuration on the server.',
       kind: 'auth',
     };
   }
   if (status === 400 && (t.includes('api key') || t.includes('api_key'))) {
     return {
-      message: 'Your Gemini key was rejected. Please replace your key in CP9 settings.',
+      message: 'The server Gemini key was rejected. Check the backend environment configuration.',
       kind: 'auth',
     };
   }
@@ -89,7 +93,7 @@ function classifyError(status: number, text: string): { message: string; kind: E
         t.includes('invalid model')))
   ) {
     return {
-      message: "Your API key can't use this model. Please replace your key.",
+      message: "The backend API key can't use this model.",
       kind: 'auth',
     };
   }

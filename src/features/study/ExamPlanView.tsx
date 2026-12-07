@@ -31,7 +31,7 @@ export default function ExamPlanView() {
   async function buildWithAi() {
     const key = await getKey();
     if (!isProxyMode() && !key) {
-      Alert.alert('Connect CP9 AI first', 'Open CP9 settings to add your Gemini key (or backend proxy), or use Quick Offline Plan.');
+      Alert.alert('CP9 AI unavailable', 'Check your internet connection and try again, or use Quick Offline Plan.');
       return;
     }
     setAiBusy(true);

@@ -184,7 +184,7 @@ export default function TimetableView() {
   async function scanPhoto(src: 'camera' | 'gallery') {
     const key = await getKey();
     if (!isProxyMode() && !key) {
-      Alert.alert('Connect CP9 AI first', 'Open the CP9 AI assistant and add your Gemini key (or backend proxy) to scan a timetable photo.');
+      Alert.alert('CP9 AI unavailable', 'Check your internet connection and try again to scan a timetable photo.');
       return;
     }
 

@@ -142,7 +142,7 @@ export default function FlashcardsView() {
   async function generateFromNote(n: Note) {
     const key = await getKey();
     if (!isProxyMode() && !key) {
-      Alert.alert('Connect CP9 AI first', 'Open CP9 settings and add your Gemini key (or backend proxy) to generate flashcards from notes.');
+      Alert.alert('CP9 AI unavailable', 'Check your internet connection and try again to generate flashcards from notes.');
       return;
     }
     setAiBusy(true);
