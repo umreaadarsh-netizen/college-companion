@@ -85,8 +85,8 @@ export default function HomeScreen() {
         <View style={styles.tiles}>
           {tiles.map((t) => (
             <TouchableOpacity key={t.l} activeOpacity={0.8} style={styles.tile} onPress={t.go}>
-              <View style={[styles.tileIcon, { backgroundColor: t.c + '26' }]}>
-                <Ionicons name={t.i as any} size={24} color={t.c} />
+              <View style={[styles.tileIcon, { backgroundColor: t.c + '24' }]}>
+                <Ionicons name={t.i as any} size={22} color={t.c} />
               </View>
               <Text style={styles.tileText} numberOfLines={1}>{t.l}</Text>
             </TouchableOpacity>
@@ -101,48 +101,49 @@ export default function HomeScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safe}>
-      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        {/* header */}
-        <View style={styles.headerCard}>
-          <View style={{ flex: 1, paddingRight: 12 }}>
-            <Text style={styles.greet}>{greeting()},</Text>
-            <Text style={styles.name} numberOfLines={1} adjustsFontSizeToFit>{p.name}</Text>
-            <Text style={styles.college}>
-              {p.college}
-              <Text style={styles.roll}>{'   |   '}{p.rollNo}</Text>
-            </Text>
-            <View style={styles.metaPills}>
-              <View style={styles.metaPill}><Text style={styles.metaPillText}>{p.branch}</Text></View>
-              <View style={[styles.metaPill, { backgroundColor: '#1D2B4A', borderColor: '#2979FF44' }]}>
-                <Text style={[styles.metaPillText, { color: '#9DB8FF' }]}>Sem I • Batch {batch}</Text>
-              </View>
+    <SafeAreaView edges={['top', 'left', 'right']} style={styles.safe}>
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={styles.scroll}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.body}>
+          {/* Header */}
+          <View style={styles.header}>
+            <View style={{ flex: 1, paddingRight: 12 }}>
+              <Text style={styles.greet}>{greeting()},</Text>
+              <Text style={styles.name} numberOfLines={1} adjustsFontSizeToFit>{p.name}</Text>
+              <Text style={styles.college}>
+                {p.college}
+                <Text style={styles.roll}>{'  •  '}{p.rollNo}</Text>
+              </Text>
+              <Text style={styles.branch}>{p.branch}  •  Batch {batch}</Text>
             </View>
+            <TouchableOpacity activeOpacity={0.85} onPress={openEdit}>
+              {p.photo ? (
+                <Image source={{ uri: p.photo }} style={styles.avatar} />
+              ) : (
+                <View style={styles.avatar}><Text style={styles.avatarText}>{initialsOf(p.name)}</Text></View>
+              )}
+              <View style={styles.badge}><Ionicons name="pencil" size={11} color="#fff" /></View>
+            </TouchableOpacity>
           </View>
-          <TouchableOpacity activeOpacity={0.85} onPress={openEdit}>
-            {p.photo ? (
-              <Image source={{ uri: p.photo }} style={styles.avatar} />
-            ) : (
-              <View style={styles.avatar}><Text style={styles.avatarText}>{initialsOf(p.name)}</Text></View>
-            )}
-            <View style={styles.badge}><Ionicons name="pencil" size={11} color="#fff" /></View>
-          </TouchableOpacity>
+
+          {layout.filter((x) => x.on).map((x) => (
+            <React.Fragment key={x.id}>{renderSection(x.id)}</React.Fragment>
+          ))}
+
+          {layout.every((x) => !x.on) && (
+            <View style={styles.allOff}>
+              <Ionicons name="eye-off-outline" size={28} color={colors.textDim} />
+              <Text style={styles.allOffText}>All sections are hidden</Text>
+            </View>
+          )}
         </View>
 
-        {layout.filter((x) => x.on).map((x) => (
-          <React.Fragment key={x.id}>{renderSection(x.id)}</React.Fragment>
-        ))}
-
-        {layout.every((x) => !x.on) && (
-          <View style={styles.allOff}>
-            <Ionicons name="eye-off-outline" size={28} color={colors.textDim} />
-            <Text style={styles.allOffText}>All sections are hidden</Text>
-          </View>
-        )}
-
         <TouchableOpacity activeOpacity={0.8} style={styles.customize} onPress={() => nav.navigate('More', { open: 'customize' })}>
-          <Ionicons name="options-outline" size={16} color={colors.accent} />
-          <Text style={styles.customizeText}>Customize Home Layout</Text>
+          <Ionicons name="options-outline" size={16} color={colors.textDim} />
+          <Text style={styles.customizeText}>Customize Home</Text>
         </TouchableOpacity>
       </ScrollView>
 
@@ -192,48 +193,25 @@ export default function HomeScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
-  scroll: { padding: 20, paddingBottom: 40 },
-  headerCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: colors.card,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: 16,
-    marginTop: 4,
-    marginBottom: 18,
-  },
-  greet: { color: colors.textDim, fontSize: 13, fontWeight: '600' },
-  name: { color: colors.text, fontSize: 23, fontWeight: '900', marginTop: 2, letterSpacing: 0.3 },
-  college: { color: colors.accent, fontSize: 13, fontWeight: '700', marginTop: 4 },
-  roll: { color: colors.text, fontWeight: '700', letterSpacing: 0.5 },
-  metaPills: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 8 },
-  metaPill: { backgroundColor: colors.surface, borderRadius: 8, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 8, paddingVertical: 3, marginRight: 6, marginBottom: 2 },
-  metaPillText: { color: colors.textDim, fontSize: 11, fontWeight: '700' },
-  avatar: { width: 60, height: 60, borderRadius: 30, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
-  avatarText: { color: '#fff', fontSize: 20, fontWeight: '800' },
-  badge: { position: 'absolute', right: -2, bottom: -2, width: 22, height: 22, borderRadius: 11, backgroundColor: '#3A3A4A', borderWidth: 2, borderColor: colors.card, alignItems: 'center', justifyContent: 'center' },
-  tiles: { flexDirection: 'row', marginBottom: 20 },
+  scroll: { flexGrow: 1, paddingHorizontal: 18, paddingTop: 10, paddingBottom: 14 },
+  body: { flex: 1 },
+  header: { flexDirection: 'row', alignItems: 'center', marginTop: 2, marginBottom: 16 },
+  greet: { color: colors.textDim, fontSize: 13, fontWeight: '500' },
+  name: { color: colors.text, fontSize: 25, fontWeight: '800', marginTop: 1, letterSpacing: 0.2 },
+  college: { color: colors.accent, fontSize: 13, fontWeight: '700', marginTop: 3 },
+  roll: { color: colors.text, fontWeight: '700', letterSpacing: 0.4 },
+  branch: { color: colors.textDim, fontSize: 12.5, marginTop: 2 },
+  avatar: { width: 56, height: 56, borderRadius: 28, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
+  avatarText: { color: '#fff', fontSize: 19, fontWeight: '800' },
+  badge: { position: 'absolute', right: -2, bottom: -2, width: 22, height: 22, borderRadius: 11, backgroundColor: '#3A3A4A', borderWidth: 2, borderColor: colors.background, alignItems: 'center', justifyContent: 'center' },
+  tiles: { flexDirection: 'row', gap: 10, marginBottom: 14 },
+  tile: { flex: 1, alignItems: 'center', backgroundColor: colors.card, borderRadius: 16, borderWidth: 1, borderColor: colors.border, paddingVertical: 12 },
+  tileIcon: { width: 42, height: 42, borderRadius: 13, alignItems: 'center', justifyContent: 'center', marginBottom: 7 },
+  tileText: { color: colors.text, fontSize: 11, fontWeight: '700' },
   allOff: { alignItems: 'center', paddingVertical: 40 },
   allOffText: { color: colors.textDim, fontSize: 14, marginTop: 10 },
-  customize: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    alignSelf: 'center',
-    backgroundColor: colors.card,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingHorizontal: 16,
-    height: 42,
-    marginTop: 6,
-  },
-  customizeText: { color: colors.accent, fontSize: 13, fontWeight: '700', marginLeft: 8 },
-  tile: { flex: 1, alignItems: 'center', backgroundColor: colors.card, borderRadius: 16, borderWidth: 1, borderColor: colors.border, paddingVertical: 12, marginHorizontal: 4 },
-  tileIcon: { width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
-  tileText: { color: colors.text, fontSize: 11, fontWeight: '700' },
+  customize: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 10, marginTop: 6 },
+  customizeText: { color: colors.textDim, fontSize: 13, fontWeight: '700', marginLeft: 7 },
   sheetWrap: { flex: 1, backgroundColor: 'rgba(0,0,0,0.65)', justifyContent: 'flex-end' },
   sheet: { backgroundColor: colors.card, borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, maxHeight: '92%' },
   sheetTitle: { color: colors.text, fontSize: 20, fontWeight: '800' },

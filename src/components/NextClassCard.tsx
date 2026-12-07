@@ -43,7 +43,7 @@ export default function NextClassCard() {
 }
 
 const s = StyleSheet.create({
-  card: { borderRadius: 22, borderWidth: 1.5, padding: 16, marginBottom: 16 },
+  card: { borderRadius: 20, borderWidth: 1.5, padding: 15, marginBottom: 14 },
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 },
   pill: { borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4 },
   pillText: { fontSize: 11, fontWeight: '800', letterSpacing: 1 },

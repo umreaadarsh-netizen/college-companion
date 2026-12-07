@@ -33,7 +33,7 @@ export default function AcademicsScreen() {
   const current = items.find((i) => i.id === view);
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView edges={['top', 'left', 'right']} style={styles.safe}>
       <View style={styles.top}>
         {view !== 'hub' && (
           <TouchableOpacity onPress={() => setView('hub')} style={styles.back}>
@@ -73,7 +73,7 @@ export default function AcademicsScreen() {
                 <Text style={styles.cSub}>{it.sub}</Text>
               </View>
               {it.ready ? (
-                <View style={styles.chev}><Ionicons name="chevron-forward" size={18} color={colors.textDim} /></View>
+                <Ionicons name="chevron-forward" size={20} color={colors.textDim} />
               ) : (
                 <View style={styles.soon}><Text style={styles.soonText}>Soon</Text></View>
               )}
@@ -94,7 +94,6 @@ const styles = StyleSheet.create({
   icon: { width: 50, height: 50, borderRadius: 15, alignItems: 'center', justifyContent: 'center', marginRight: 14 },
   cTitle: { color: colors.text, fontSize: 16.5, fontWeight: '700' },
   cSub: { color: colors.textDim, fontSize: 12.5, marginTop: 3 },
-  chev: { width: 30, height: 30, borderRadius: 10, backgroundColor: '#1E1E2A', alignItems: 'center', justifyContent: 'center', marginLeft: 6 },
   soon: { backgroundColor: colors.border, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4 },
   soonText: { color: colors.textDim, fontSize: 12, fontWeight: '700' },
 });

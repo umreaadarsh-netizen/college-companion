@@ -16,7 +16,7 @@ export default function DueCard() {
   const open = () => nav.navigate('Academics', { open: 'assignments' });
 
   return (
-    <View style={{ marginBottom: 20 }}>
+    <View style={{ marginBottom: 14 }}>
       <View style={s.headRow}>
         <Text style={s.h}>ASSIGNMENTS DUE</Text>
         {pending.length > 2 && (

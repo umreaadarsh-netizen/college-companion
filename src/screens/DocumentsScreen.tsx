@@ -172,10 +172,10 @@ export default function DocumentsScreen() {
     );
   }
 
-  if (!ready) return <SafeAreaView style={s.safe} />;
+  if (!ready) return <SafeAreaView edges={['top', 'left', 'right']} style={s.safe} />;
 
   return (
-    <SafeAreaView style={s.safe}>
+    <SafeAreaView edges={['top', 'left', 'right']} style={s.safe}>
       {/* header */}
       <View style={s.top}>
         {folder && (

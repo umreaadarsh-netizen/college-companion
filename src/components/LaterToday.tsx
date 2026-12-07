@@ -44,7 +44,7 @@ export default function LaterToday() {
 }
 
 const s = StyleSheet.create({
-  wrap: { marginBottom: 20 },
+  wrap: { marginBottom: 14 },
   h: { color: colors.textDim, fontSize: 12, fontWeight: '800', letterSpacing: 1.3, marginBottom: 8 },
   box: { backgroundColor: colors.card, borderRadius: 16, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 14 },
   row: { flexDirection: 'row', alignItems: 'center', paddingVertical: 11 },

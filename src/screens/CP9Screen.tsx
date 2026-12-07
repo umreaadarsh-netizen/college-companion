@@ -446,7 +446,7 @@ export default function CP9Screen() {
     }
   }
 
-  if (!ready) return <SafeAreaView style={s.safe} />;
+  if (!ready) return <SafeAreaView edges={['top', 'left', 'right']} style={s.safe} />;
 
   const needsSetup = !connected;
   const showKeyEditor = !key || editingKey;
@@ -759,7 +759,7 @@ export default function CP9Screen() {
   );
 
   return (
-    <SafeAreaView style={s.safe}>
+    <SafeAreaView edges={['top', 'left', 'right']} style={s.safe}>
       <View style={s.top}>
         <TouchableOpacity onPress={() => (showSettings ? setShowSettings(false) : nav.navigate('Home'))} style={s.iconBtn}>
           <Ionicons name="arrow-back" size={22} color={colors.text} />

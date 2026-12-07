@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { NavigationContainer, DarkTheme } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { StatusBar } from 'expo-status-bar';
 import { colors } from './src/theme/colors';
@@ -31,6 +32,38 @@ const theme = {
   colors: { ...DarkTheme.colors, background: colors.background, card: colors.card, border: colors.border, primary: colors.accent },
 };
 
+function MainTabs() {
+  const insets = useSafeAreaInsets();
+
+  return (
+    <Tab.Navigator
+      screenOptions={({ route }) => ({
+        headerShown: false,
+        tabBarActiveTintColor: colors.accent,
+        tabBarInactiveTintColor: colors.textDim,
+        tabBarLabelStyle: { fontSize: 11, fontWeight: '600', marginBottom: 2 },
+        tabBarStyle: {
+          backgroundColor: colors.card,
+          borderTopColor: colors.border,
+          borderTopWidth: 1,
+          height: 58 + insets.bottom,
+          paddingBottom: Math.max(insets.bottom, 6),
+          paddingTop: 6,
+        },
+        tabBarIcon: ({ color, size }) => <Ionicons name={icons[route.name]} size={size} color={color} />,
+      })}
+    >
+      <Tab.Screen name="Home" component={HomeScreen} />
+      <Tab.Screen name="Academics" component={AcademicsScreen} />
+      <Tab.Screen name="Notes" component={NotesScreen} />
+      <Tab.Screen name="Documents" component={DocumentsScreen} />
+      <Tab.Screen name="More" component={MoreScreen} />
+      <Tab.Screen name="Calculator" component={CalculatorScreen} options={{ tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }} />
+      <Tab.Screen name="CP9" component={CP9Screen} options={{ tabBarButton: () => null, tabBarItemStyle: { display: 'none' } }} />
+    </Tab.Navigator>
+  );
+}
+
 export default function App() {
   useEffect(() => {
     setupNotifications();
@@ -38,25 +71,11 @@ export default function App() {
   }, []);
 
   return (
-    <NavigationContainer theme={theme}>
-      <StatusBar style="light" />
-      <Tab.Navigator
-        screenOptions={({ route }) => ({
-          headerShown: false,
-          tabBarActiveTintColor: colors.accent,
-          tabBarInactiveTintColor: colors.textDim,
-          tabBarStyle: { backgroundColor: colors.card, borderTopColor: colors.border },
-          tabBarIcon: ({ color, size }) => <Ionicons name={icons[route.name]} size={size} color={color} />,
-        })}
-      >
-        <Tab.Screen name="Home" component={HomeScreen} />
-        <Tab.Screen name="Academics" component={AcademicsScreen} />
-        <Tab.Screen name="Notes" component={NotesScreen} />
-        <Tab.Screen name="Documents" component={DocumentsScreen} />
-        <Tab.Screen name="More" component={MoreScreen} />
-        <Tab.Screen name="Calculator" component={CalculatorScreen} options={{ tabBarButton: () => null }} />
-        <Tab.Screen name="CP9" component={CP9Screen} options={{ tabBarButton: () => null }} />
-      </Tab.Navigator>
-    </NavigationContainer>
+    <SafeAreaProvider>
+      <NavigationContainer theme={theme}>
+        <StatusBar style="light" />
+        <MainTabs />
+      </NavigationContainer>
+    </SafeAreaProvider>
   );
 }

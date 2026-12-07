@@ -146,12 +146,12 @@ export default function NotesScreen() {
     }, [editing, notes, subject, unitId])
   );
 
-  if (!ready) return <SafeAreaView style={s.safe} />;
+  if (!ready) return <SafeAreaView edges={['top', 'left', 'right']} style={s.safe} />;
 
   // ================= EDITOR =================
   if (editing) {
     return (
-      <SafeAreaView style={s.safe}>
+      <SafeAreaView edges={['top', 'left', 'right']} style={s.safe}>
         <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View style={s.edTop}>
             <TouchableOpacity onPress={closeEditor} style={s.back}>
@@ -191,7 +191,7 @@ export default function NotesScreen() {
 
   // ================= MAIN (grid / subject / unit) =================
   return (
-    <SafeAreaView style={s.safe}>
+    <SafeAreaView edges={['top', 'left', 'right']} style={s.safe}>
       <View style={s.top}>
         {subject && (
           <TouchableOpacity onPress={() => (unitId ? setUnitId(null) : setSubject(null))} style={s.back}>

@@ -12,7 +12,7 @@ export default function UpcomingDates() {
   if (list.length === 0) return null;
 
   return (
-    <View style={{ marginBottom: 10 }}>
+    <View style={{ marginBottom: 8 }}>
       <Text style={s.h}>UPCOMING DATES</Text>
       <View style={s.box}>
         {list.map((e, i) => (

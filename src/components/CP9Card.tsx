@@ -16,20 +16,12 @@ export default function CP9Card() {
   return (
     <View style={s.card}>
       <TouchableOpacity activeOpacity={0.85} style={s.top} onPress={() => nav.navigate('CP9')}>
-        <View style={s.logo}><Ionicons name="sparkles" size={24} color="#fff" /></View>
+        <View style={s.logo}><Ionicons name="sparkles" size={22} color="#fff" /></View>
         <View style={{ flex: 1 }}>
-          <View style={s.nameRow}>
-            <Text style={s.name}>CP9</Text>
-            <View style={s.badge}>
-              <View style={s.badgeDot} />
-              <Text style={s.badgeText}>LIVE</Text>
-            </View>
-          </View>
-          <Text style={s.sub}>Knows your classes, attendance & studies.</Text>
+          <Text style={s.name}>CP9</Text>
+          <Text style={s.sub}>Your AI assistant. Knows your classes & studies.</Text>
         </View>
-        <View style={s.goBtn}>
-          <Ionicons name="arrow-forward" size={18} color="#fff" />
-        </View>
+        <Ionicons name="arrow-forward-circle" size={28} color="#B39DFF" />
       </TouchableOpacity>
       <View style={s.chips}>
         {CHIPS.map((c) => (
@@ -48,59 +40,12 @@ export default function CP9Card() {
 }
 
 const s = StyleSheet.create({
-  card: {
-    backgroundColor: '#18132E',
-    borderRadius: 22,
-    borderWidth: 1.5,
-    borderColor: '#5B3FD466',
-    padding: 16,
-    marginBottom: 16,
-  },
+  card: { backgroundColor: '#1A1530', borderRadius: 20, borderWidth: 1.5, borderColor: '#5B3FD466', padding: 14, marginBottom: 14 },
   top: { flexDirection: 'row', alignItems: 'center' },
-  logo: {
-    width: 48,
-    height: 48,
-    borderRadius: 15,
-    backgroundColor: colors.purple,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
-  },
-  nameRow: { flexDirection: 'row', alignItems: 'center' },
-  name: { color: colors.text, fontSize: 20, fontWeight: '900', letterSpacing: 0.8 },
-  badge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#251D4A',
-    borderRadius: 8,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    marginLeft: 8,
-    borderWidth: 1,
-    borderColor: '#6C4CF066',
-  },
-  badgeDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.success, marginRight: 4 },
-  badgeText: { color: '#D8CFFF', fontSize: 9, fontWeight: '800', letterSpacing: 0.8 },
-  sub: { color: '#B8B0D9', fontSize: 12.5, marginTop: 3 },
-  goBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 12,
-    backgroundColor: colors.purple,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginLeft: 8,
-  },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 14 },
-  chip: {
-    backgroundColor: '#251E46',
-    borderWidth: 1,
-    borderColor: '#5B3FD444',
-    borderRadius: 12,
-    paddingHorizontal: 11,
-    paddingVertical: 7,
-    marginRight: 8,
-    marginBottom: 6,
-  },
-  chipText: { color: '#E2DCFF', fontSize: 12, fontWeight: '700' },
+  logo: { width: 44, height: 44, borderRadius: 14, backgroundColor: '#6C4CF0', alignItems: 'center', justifyContent: 'center', marginRight: 12 },
+  name: { color: colors.text, fontSize: 19, fontWeight: '900', letterSpacing: 0.8 },
+  sub: { color: '#B8B0D9', fontSize: 12.5, marginTop: 2 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginTop: 12 },
+  chip: { backgroundColor: '#2A2250', borderRadius: 12, paddingHorizontal: 11, paddingVertical: 7 },
+  chipText: { color: '#D8CFFF', fontSize: 12, fontWeight: '700' },
 });

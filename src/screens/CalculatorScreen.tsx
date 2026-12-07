@@ -201,7 +201,7 @@ export default function CalculatorScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView edges={['top', 'left', 'right']} style={styles.safe}>
       <View style={styles.top}>
         <TouchableOpacity onPress={() => nav.navigate('Home')} style={styles.iconBtn}>
           <Ionicons name="arrow-back" size={22} color={colors.text} />
