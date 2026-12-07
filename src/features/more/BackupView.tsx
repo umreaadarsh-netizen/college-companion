@@ -31,6 +31,8 @@ const BACKUP_KEYS = [
   'reminders_v1',
   'home_layout_v1',
   'snippets_custom_v1',
+  'flashcards_v1',
+  'exam_plan_v1',
   'contacts_v1',
   'cp9_settings_v1',
   'cp9_chat_v1',

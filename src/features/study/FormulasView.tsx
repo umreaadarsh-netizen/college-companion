@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Modal, TextInput, Alert } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { colors } from '../../theme/colors';
@@ -11,6 +12,7 @@ const KEY = 'formulas_custom_v1';
 const uid = () => Date.now().toString(36) + Math.floor(Math.random() * 1e6).toString(36);
 
 export default function FormulasView() {
+  const nav = useNavigation<any>();
   const [subject, setSubject] = useState('Maths');
   const [custom, setCustom] = useState<Record<string, Custom[]>>({});
   const [adding, setAdding] = useState(false);
@@ -56,6 +58,15 @@ export default function FormulasView() {
       </View>
 
       <ScrollView contentContainerStyle={{ padding: 20, paddingTop: 8, paddingBottom: 110 }} showsVerticalScrollIndicator={false}>
+        <TouchableOpacity
+          activeOpacity={0.85}
+          style={s.flashBanner}
+          onPress={() => nav.navigate('More', { open: 'flashcards' })}
+        >
+          <Ionicons name="albums-outline" size={18} color="#26C6DA" />
+          <Text style={s.flashText}>Practice {subject} formulas as Flashcards</Text>
+          <Ionicons name="arrow-forward" size={16} color="#26C6DA" />
+        </TouchableOpacity>
         {mine.length > 0 && (
           <View style={{ marginBottom: 14 }}>
             <Text style={s.group}>MY FORMULAS</Text>
@@ -135,4 +146,6 @@ const s = StyleSheet.create({
   label: { color: colors.textDim, fontSize: 12, fontWeight: '600', marginTop: 10, marginBottom: 6 },
   input: { backgroundColor: '#1E1E2A', color: colors.text, borderRadius: 12, paddingHorizontal: 14, height: 46, fontSize: 15 },
   btn: { flex: 1, height: 46, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  flashBanner: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#13242B', borderRadius: 14, borderWidth: 1, borderColor: '#26C6DA44', padding: 12, marginBottom: 14 },
+  flashText: { flex: 1, color: '#80DEEA', fontSize: 13, fontWeight: '700', marginLeft: 8 },
 });

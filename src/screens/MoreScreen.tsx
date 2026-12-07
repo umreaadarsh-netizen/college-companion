@@ -9,6 +9,8 @@ import FormulasView from '../features/study/FormulasView';
 import SnippetsView from '../features/study/SnippetsView';
 import RemindersView from '../features/study/RemindersView';
 import CoverPageView from '../features/study/CoverPageView';
+import FlashcardsView from '../features/study/FlashcardsView';
+import ExamPlanView from '../features/study/ExamPlanView';
 import ExpensesView from '../features/expenses/ExpensesView';
 import CustomizeHomeView from '../features/home/CustomizeHomeView';
 import ContactsView from '../features/more/ContactsView';
@@ -22,6 +24,8 @@ const study = [
   { id: 'pomodoro', title: 'Study Timer', sub: 'Pomodoro focus sessions and streak', icon: 'timer', color: '#2979FF', ready: true },
   { id: 'formulas', title: 'Formula Sheets', sub: 'Maths, Physics, Mechanics and more', icon: 'flask', color: '#AB47BC', ready: true },
   { id: 'snippets', title: 'Code Snippets', sub: 'PFPS programs in C, plus your own', icon: 'code-slash', color: '#00E676', ready: true },
+  { id: 'flashcards', title: 'Flashcards', sub: 'Flip cards from formulas & AI notes', icon: 'albums', color: '#26C6DA', ready: true },
+  { id: 'examplan', title: 'Exam Study Plan', sub: 'Day-by-day II Sessional prep plan', icon: 'calendar-number', color: '#FF5252', ready: true },
   { id: 'cover', title: 'Cover Page PDF', sub: 'Front pages for assignments & lab files', icon: 'document', color: '#EC407A', ready: true },
 ];
 
@@ -87,6 +91,10 @@ export default function MoreScreen() {
         <FormulasView />
       ) : view === 'snippets' ? (
         <SnippetsView />
+      ) : view === 'flashcards' ? (
+        <FlashcardsView />
+      ) : view === 'examplan' ? (
+        <ExamPlanView />
       ) : view === 'cover' ? (
         <CoverPageView />
       ) : view === 'reminders' ? (

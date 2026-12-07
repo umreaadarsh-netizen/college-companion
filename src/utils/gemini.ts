@@ -20,7 +20,7 @@ const MODEL_PREFERENCE: string[] = [
 ];
 
 export type Img = { mime: string; data: string };
-export type Msg = { role: 'user' | 'model'; text: string; image?: Img };
+export type Msg = { role: 'user' | 'model'; text: string; image?: Img; audio?: Img };
 export type ErrorKind = 'network' | 'auth' | 'model' | 'rate_limit' | 'content' | 'server' | 'unknown';
 
 let memoryKey: string | null = null;
@@ -236,7 +236,7 @@ export function pickDefault(models: string[]): string {
 }
 
 export function sanitizeHistory(history: Msg[]): { role: 'user' | 'model'; parts: any[] }[] {
-  const cleaned = history.filter((m) => m.text.trim().length > 0 || Boolean(m.image));
+  const cleaned = history.filter((m) => m.text.trim().length > 0 || Boolean(m.image) || Boolean(m.audio));
   while (cleaned.length > 0 && cleaned[0].role === 'model') cleaned.shift();
 
   const out: { role: 'user' | 'model'; parts: any[] }[] = [];
@@ -244,6 +244,10 @@ export function sanitizeHistory(history: Msg[]): { role: 'user' | 'model'; parts
     const parts: any[] = [];
     if (m.text.trim()) parts.push({ text: m.text.trim() });
     if (m.image) parts.push({ inlineData: { mimeType: m.image.mime, data: m.image.data } });
+    if (m.audio) {
+      if (!m.text.trim()) parts.push({ text: "Listen carefully to the student's voice message (English or Hinglish) and reply helpfully." });
+      parts.push({ inlineData: { mimeType: m.audio.mime, data: m.audio.data } });
+    }
     if (parts.length === 0) continue;
 
     const prev = out[out.length - 1];
@@ -254,6 +258,17 @@ export function sanitizeHistory(history: Msg[]): { role: 'user' | 'model'; parts
     }
   }
   return out;
+}
+
+export function speechCleanText(markdown: string): string {
+  return markdown
+    .replace(/```[\s\S]*?```/g, ' Code block omitted. ')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/^#{1,6}\s+/gm, '')
+    .replace(/^[-*\u2022]\s+/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 export async function ask(

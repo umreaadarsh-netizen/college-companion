@@ -1,9 +1,12 @@
 import React from 'react';
-import { View, Text, StyleSheet, ScrollView } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
+import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../../theme/colors';
 import { events, status, range, label, typeColor } from '../../constants/calendar';
 
 export default function DatesView() {
+  const nav = useNavigation<any>();
   const now = new Date();
   const rows = events.map((e) => ({ e, st: status(e, now) }));
   const ongoing = rows.filter((r) => r.st.state === 'ongoing');
@@ -31,6 +34,14 @@ export default function DatesView() {
 
   return (
     <ScrollView contentContainerStyle={{ padding: 20, paddingTop: 6, paddingBottom: 40 }} showsVerticalScrollIndicator={false}>
+      <TouchableOpacity activeOpacity={0.85} style={styles.planBanner} onPress={() => nav.navigate('More', { open: 'examplan' })}>
+        <View style={styles.planIcon}><Ionicons name="calendar-number" size={20} color="#FF5252" /></View>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.planTitle}>Exam Study Plan Builder</Text>
+          <Text style={styles.planSub}>Day-by-day prep schedule for upcoming exams</Text>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={colors.textDim} />
+      </TouchableOpacity>
       {group('ONGOING', ongoing)}
       {group('UPCOMING', upcoming)}
       {group('COMPLETED', done, true)}
@@ -45,4 +56,8 @@ const styles = StyleSheet.create({
   title: { color: colors.text, fontSize: 15, fontWeight: '700' },
   date: { color: colors.textDim, fontSize: 12, marginTop: 3 },
   chip: { borderRadius: 10, paddingHorizontal: 10, paddingVertical: 5, marginLeft: 8 },
+  planBanner: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.card, borderRadius: 16, borderWidth: 1, borderColor: colors.border, padding: 14, marginBottom: 14 },
+  planIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: '#FF525226', alignItems: 'center', justifyContent: 'center', marginRight: 12 },
+  planTitle: { color: colors.text, fontSize: 15, fontWeight: '700' },
+  planSub: { color: colors.textDim, fontSize: 12, marginTop: 2 },
 });

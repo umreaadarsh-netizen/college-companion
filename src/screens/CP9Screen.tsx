@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity, ScrollView, TextInput, Image, Alert,
-  KeyboardAvoidingView, Platform, ActivityIndicator, Linking, Animated,
+  KeyboardAvoidingView, Platform, ActivityIndicator, Linking, Animated, Switch,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, useFocusEffect } from '@react-navigation/native';
@@ -9,6 +9,11 @@ import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImagePicker from 'expo-image-picker';
 import * as Clipboard from 'expo-clipboard';
+import * as Speech from 'expo-speech';
+import {
+  RecordingPresets, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioRecorder,
+} from 'expo-audio';
+import { File } from 'expo-file-system';
 import { colors } from '../theme/colors';
 import RichText from '../components/RichText';
 import { buildAppContext } from '../utils/appContext';
@@ -16,7 +21,7 @@ import { Cp9Action, describeAction, executeCp9Action, parseActionFromReply } fro
 import { loadCustomSchedule } from '../utils/schedule';
 import {
   DEFAULT_GEMINI_MODEL, ErrorKind, GeminiError, Msg,
-  getKey, setKey, clearKey, listModels, pickDefault, ask, isProxyMode, getProxyUrl,
+  getKey, setKey, clearKey, listModels, pickDefault, ask, isProxyMode, getProxyUrl, speechCleanText,
 } from '../utils/gemini';
 
 type UiMsg = {
@@ -24,6 +29,7 @@ type UiMsg = {
   role: 'user' | 'model';
   text: string;
   hasImage?: boolean;
+  hasAudio?: boolean;
   thumb?: string;
   error?: boolean;
   errorKind?: ErrorKind;
@@ -34,7 +40,7 @@ type UiMsg = {
   actionDone?: string;
 };
 type Pending = { uri: string; mime: string; data: string };
-type Settings = { model: string; style: 'short' | 'detailed' };
+type Settings = { model: string; style: 'short' | 'detailed'; autoSpeak: boolean };
 
 const CHAT_KEY = 'cp9_chat_v1';
 const SET_KEY = 'cp9_settings_v1';
@@ -56,13 +62,16 @@ const QUICK_CHIPS = [
   { l: 'My notes', p: 'Summarize what notes I have saved in the app.' },
 ];
 
+const DIAGRAM_PROMPT_PREFIX =
+  '[DIAGRAM / FBD ANALYSIS MODE]\nCarefully inspect this diagram (Mechanical Free-Body Diagram, Civil beam/truss, Physics ray/interference diagram, or C flowchart). First list every visible force, angle, label, sign convention, or component; then derive the equations step by step and state the final result clearly.\n\n';
+
 async function buildSystem(style: 'short' | 'detailed') {
   await loadCustomSchedule();
   const appData = await buildAppContext(new Date());
   return [
     'You are CP9, the personal AI assistant built inside the College Companion app.',
     'You have direct, live access to everything currently inside the student’s College Companion app (their ongoing/next class, full weekly timetable, attendance, assignments, academic calendar, SGPA/CGPA, expenses, notes, documents, study timer stats, formulas, and reminders).',
-    'Be friendly, clear and encouraging, like a smart senior who knows both their studies and their app data. Use simple English.',
+    'Be friendly, clear and encouraging, like a smart senior who knows both their studies and their app data. Use simple English (or natural Hinglish if the student speaks to you in Hinglish).',
     'When the student asks about their ongoing class, next class, timetable, teacher, room, attendance, assignments, upcoming exams/dates, GPA, budget/expenses, notes, documents, or study stats, answer directly and accurately using the LIVE COLLEGE COMPANION APP DATA below.',
     'Never guess or invent app data that is not listed below. If a section is empty (for example no assignments or expenses recorded yet), state that clearly.',
     'APP ACTIONS: Only when the student explicitly asks you to save or update something in their app (mark attendance, add an assignment, log an expense/income, or save a note), include ONE valid JSON tag at the very end of your reply in this exact format:',
@@ -79,7 +88,8 @@ async function buildSystem(style: 'short' | 'detailed') {
     'For maths and physics problems, show the method step by step so the student understands it, and state the final answer clearly.',
     'For C programs, give clean, correct code in a code block, then explain it briefly.',
     'Write math in plain text or unicode (for example x^2, sqrt(x), pi). Never use LaTeX or dollar signs.',
-    'If a photo is shared, read it carefully first. If you cannot read something, say so instead of guessing.',
+    'If a photo or diagram is shared, read all labels, forces, angles, and text carefully first. If you cannot read something, say so instead of guessing.',
+    'If a voice recording is shared, listen carefully, briefly acknowledge what they asked, and answer directly.',
     'If you are not sure about something, say so honestly.',
     '',
     appData,
@@ -119,15 +129,21 @@ export default function CP9Screen() {
   const scroll = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
   const busyRef = useRef(false);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const audioRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
 
   const proxyMode = isProxyMode();
   const [key, setKeyState] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
-  const [settings, setSettings] = useState<Settings>({ model: DEFAULT_GEMINI_MODEL, style: 'short' });
+  const [settings, setSettings] = useState<Settings>({ model: DEFAULT_GEMINI_MODEL, style: 'short', autoSpeak: false });
   const [msgs, setMsgs] = useState<UiMsg[]>([]);
   const [input, setInput] = useState('');
   const [img, setImg] = useState<Pending | null>(null);
+  const [diagramMode, setDiagramMode] = useState(false);
   const [busy, setBusy] = useState(false);
+
+  const [recording, setRecording] = useState(false);
+  const [recSec, setRecSec] = useState(0);
+  const [speakingId, setSpeakingId] = useState<string | null>(null);
 
   const [showSettings, setShowSettings] = useState(false);
   const [editingKey, setEditingKey] = useState(false);
@@ -143,8 +159,15 @@ export default function CP9Screen() {
   useEffect(() => {
     return () => {
       if (copyTimer.current) clearTimeout(copyTimer.current);
+      Speech.stop().catch(() => {});
     };
   }, []);
+
+  useEffect(() => {
+    if (!recording) return;
+    const id = setInterval(() => setRecSec((t) => t + 1), 1000);
+    return () => clearInterval(id);
+  }, [recording]);
 
   useEffect(() => {
     let active = true;
@@ -155,12 +178,14 @@ export default function CP9Screen() {
 
       let savedModel = DEFAULT_GEMINI_MODEL;
       let savedStyle: Settings['style'] = 'short';
+      let savedAutoSpeak = false;
       try {
         const st = await AsyncStorage.getItem(SET_KEY);
         if (st) {
           const parsed = JSON.parse(st);
           if (typeof parsed.model === 'string' && parsed.model.trim()) savedModel = parsed.model.trim();
           if (parsed.style === 'detailed' || parsed.style === 'short') savedStyle = parsed.style;
+          if (typeof parsed.autoSpeak === 'boolean') savedAutoSpeak = parsed.autoSpeak;
         }
         const ch = await AsyncStorage.getItem(CHAT_KEY);
         if (ch && active) {
@@ -169,7 +194,7 @@ export default function CP9Screen() {
         }
       } catch {}
 
-      if (active) setSettings({ model: savedModel, style: savedStyle });
+      if (active) setSettings({ model: savedModel, style: savedStyle, autoSpeak: savedAutoSpeak });
 
       if (proxyMode || k) {
         try {
@@ -178,8 +203,8 @@ export default function CP9Screen() {
           setModels(available);
           if (available.length > 0 && available.indexOf(savedModel) < 0) {
             const validModel = pickDefault(available);
-            setSettings({ model: validModel, style: savedStyle });
-            AsyncStorage.setItem(SET_KEY, JSON.stringify({ model: validModel, style: savedStyle })).catch(() => {});
+            setSettings({ model: validModel, style: savedStyle, autoSpeak: savedAutoSpeak });
+            AsyncStorage.setItem(SET_KEY, JSON.stringify({ model: validModel, style: savedStyle, autoSpeak: savedAutoSpeak })).catch(() => {});
           }
         } catch {}
       }
@@ -188,7 +213,6 @@ export default function CP9Screen() {
     return () => { active = false; };
   }, [proxyMode]);
 
-  // Auto-scroll smoothly whenever a new message arrives or thinking indicator opens
   useEffect(() => {
     const id = setTimeout(() => {
       scroll.current?.scrollToEnd({ animated: true });
@@ -196,7 +220,6 @@ export default function CP9Screen() {
     return () => clearTimeout(id);
   }, [msgs.length, busy]);
 
-  // A Home chip can open CP9 with a ready-made prompt
   const promptParam = route.params?.prompt;
   useFocusEffect(
     useCallback(() => {
@@ -217,9 +240,78 @@ export default function CP9Screen() {
     const keep = m
       .filter((x) => !x.error && !x.failed)
       .slice(-60)
-      .map((x) => ({ id: x.id, role: x.role, text: x.text, hasImage: x.hasImage }));
+      .map((x) => ({ id: x.id, role: x.role, text: x.text, hasImage: x.hasImage, hasAudio: x.hasAudio }));
     AsyncStorage.setItem(CHAT_KEY, JSON.stringify(keep)).catch(() => {});
   };
+
+  // ---------- speech ----------
+  function speakMessage(id: string, rawText: string) {
+    if (speakingId === id) {
+      Speech.stop().catch(() => {});
+      setSpeakingId(null);
+      return;
+    }
+    const clean = speechCleanText(rawText);
+    if (!clean) return;
+    Speech.stop().catch(() => {});
+    setSpeakingId(id);
+    Speech.speak(clean.slice(0, 3500), {
+      rate: 1.02,
+      onDone: () => setSpeakingId((cur) => (cur === id ? null : cur)),
+      onStopped: () => setSpeakingId((cur) => (cur === id ? null : cur)),
+      onError: () => setSpeakingId((cur) => (cur === id ? null : cur)),
+    });
+  }
+
+  // ---------- voice recording ----------
+  async function startVoice() {
+    if (busy || recording || !connected) {
+      if (!connected) setShowSettings(true);
+      return;
+    }
+    try {
+      const perm = await requestRecordingPermissionsAsync();
+      if (!perm.granted) {
+        Alert.alert('Microphone permission needed', 'Allow microphone access to ask CP9 by voice.');
+        return;
+      }
+      await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
+      await audioRecorder.prepareToRecordAsync();
+      audioRecorder.record();
+      setRecSec(0);
+      setRecording(true);
+    } catch {
+      Alert.alert('Microphone unavailable', 'Could not start voice recording on this device.');
+    }
+  }
+
+  async function cancelVoice() {
+    if (!recording) return;
+    setRecording(false);
+    try {
+      await audioRecorder.stop();
+      await setAudioModeAsync({ allowsRecording: false });
+    } catch {}
+  }
+
+  async function sendVoice() {
+    if (!recording) return;
+    setRecording(false);
+    try {
+      await audioRecorder.stop();
+      await setAudioModeAsync({ allowsRecording: false });
+      const uri = audioRecorder.uri;
+      if (!uri) {
+        Alert.alert('Empty recording', 'Could not capture audio. Please try again.');
+        return;
+      }
+      const b64 = await new File(uri).base64();
+      const mime = uri.toLowerCase().endsWith('.webm') ? 'audio/webm' : 'audio/mp4';
+      await send(undefined, undefined, { uri, mime, data: b64 });
+    } catch {
+      Alert.alert('Voice failed', 'Could not read recorded audio. Please try again.');
+    }
+  }
 
   // ---------- key and models ----------
   async function refreshModels(k: string | null, keepCurrent: boolean) {
@@ -282,36 +374,36 @@ export default function CP9Screen() {
     }
   }
 
-  // ---------- photo ----------
-  async function takePhoto() {
+  // ---------- photo & diagram ----------
+  async function takePhoto(asDiagram = false) {
     try {
       const p = await ImagePicker.requestCameraPermissionsAsync();
       if (!p.granted) {
         Alert.alert('Camera permission needed', 'Allow camera access to take a photo.');
         return;
       }
-      const r = await ImagePicker.launchCameraAsync({ quality: 0.5, base64: true });
-      grab(r);
+      const r = await ImagePicker.launchCameraAsync({ quality: 0.6, base64: true });
+      grab(r, asDiagram);
     } catch {
       Alert.alert('Camera unavailable', 'Could not open the camera on this device.');
     }
   }
 
-  async function pickPhoto() {
+  async function pickPhoto(asDiagram = false) {
     try {
       const p = await ImagePicker.requestMediaLibraryPermissionsAsync();
       if (!p.granted) {
         Alert.alert('Gallery permission needed', 'Allow photo library access to pick an image.');
         return;
       }
-      const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.5, base64: true });
-      grab(r);
+      const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.6, base64: true });
+      grab(r, asDiagram);
     } catch {
       Alert.alert('Gallery unavailable', 'Could not open the photo library on this device.');
     }
   }
 
-  function grab(r: ImagePicker.ImagePickerResult) {
+  function grab(r: ImagePicker.ImagePickerResult, asDiagram: boolean) {
     if (r.canceled || !r.assets || !r.assets.length) return;
     const a = r.assets[0];
     if (!a.base64) {
@@ -319,25 +411,38 @@ export default function CP9Screen() {
       return;
     }
     setImg({ uri: a.uri, mime: a.mimeType || 'image/jpeg', data: a.base64 });
+    setDiagramMode(asDiagram);
   }
 
-  function addPhoto() {
+  function addPhoto(forceDiagram = false) {
     if (busy) return;
-    Alert.alert('Add a photo', 'Show CP9 a question, a diagram or your code.', [
-      { text: 'Camera', onPress: takePhoto },
-      { text: 'Gallery', onPress: pickPhoto },
-      { text: 'Cancel', style: 'cancel' },
-    ]);
+    Alert.alert(
+      forceDiagram ? 'Analyze Diagram / FBD' : 'Add a photo',
+      forceDiagram
+        ? 'Snap a Free-Body Diagram, Physics ray diagram, or flowchart.'
+        : 'Show CP9 a question, a diagram, or your code.',
+      [
+        { text: 'Camera', onPress: () => takePhoto(forceDiagram) },
+        { text: 'Gallery', onPress: () => pickPhoto(forceDiagram) },
+        ...(!forceDiagram ? [{ text: 'Analyze Diagram / FBD', onPress: () => pickPhoto(true) }] : []),
+        { text: 'Cancel', style: 'cancel' },
+      ]
+    );
   }
 
   // ---------- chat ----------
-  async function send(preset?: string, retry?: { errorId: string; prompt: string; image?: Pending }) {
+  async function send(
+    preset?: string,
+    retry?: { errorId: string; prompt: string; image?: Pending },
+    voiceAudio?: Pending
+  ) {
     if (busyRef.current) return;
     const rawText = retry ? retry.prompt : preset !== undefined ? preset : input;
     const t = rawText.trim();
     const attachedImg = retry ? retry.image || null : img;
+    const isDiagram = !retry && !voiceAudio && Boolean(attachedImg) && diagramMode;
 
-    if (!t && !attachedImg) return;
+    if (!t && !attachedImg && !voiceAudio) return;
     if (!connected) {
       setShowSettings(true);
       return;
@@ -348,7 +453,6 @@ export default function CP9Screen() {
 
     let baseMsgs = msgs;
     if (retry) {
-      // Remove the failed error bubble (and its immediately preceding failed user bubble) before retrying
       const errIdx = baseMsgs.findIndex((m) => m.id === retry.errorId);
       baseMsgs = baseMsgs.filter((m, idx) => {
         if (m.id === retry.errorId) return false;
@@ -358,13 +462,21 @@ export default function CP9Screen() {
     } else {
       setInput('');
       setImg(null);
+      setDiagramMode(false);
     }
+
+    const displayLabel = voiceAudio
+      ? (t || '[Voice question]')
+      : isDiagram
+        ? (t || 'Analyze this diagram / FBD step by step.')
+        : t;
 
     const mine: UiMsg = {
       id: uid(),
       role: 'user',
-      text: t,
+      text: displayLabel,
       hasImage: Boolean(attachedImg),
+      hasAudio: Boolean(voiceAudio),
       thumb: attachedImg ? attachedImg.uri : undefined,
     };
     const next = baseMsgs.concat([mine]);
@@ -372,11 +484,25 @@ export default function CP9Screen() {
 
     try {
       const usable = next.filter((m) => !m.error && !m.failed).slice(-14);
-      const hist: Msg[] = usable.map((m) => ({
-        role: m.role,
-        text: m.text || (m.hasImage ? '[photo]' : ''),
-        image: m.id === mine.id && attachedImg ? { mime: attachedImg.mime, data: attachedImg.data } : undefined,
-      }));
+      const hist: Msg[] = usable.map((m) => {
+        if (m.id === mine.id) {
+          const promptText = voiceAudio
+            ? (t || '')
+            : isDiagram
+              ? DIAGRAM_PROMPT_PREFIX + (t || 'Break down all forces, components, labels, and equations step by step.')
+              : (t || (attachedImg ? '[photo]' : ''));
+          return {
+            role: m.role,
+            text: promptText,
+            image: attachedImg ? { mime: attachedImg.mime, data: attachedImg.data } : undefined,
+            audio: voiceAudio ? { mime: voiceAudio.mime, data: voiceAudio.data } : undefined,
+          };
+        }
+        return {
+          role: m.role,
+          text: m.text || (m.hasImage ? '[photo]' : m.hasAudio ? '[voice]' : ''),
+        };
+      });
 
       const system = await buildSystem(settings.style);
       const result = await ask(key, settings.model, system, hist);
@@ -386,14 +512,20 @@ export default function CP9Screen() {
       }
 
       const parsed = parseActionFromReply(result.text);
+      const botId = uid();
+      const botText = parsed.text || 'Here is the action ready to save:';
       const out = next.concat([{
-        id: uid(),
+        id: botId,
         role: 'model',
-        text: parsed.text || 'Here is the action ready to save:',
+        text: botText,
         action: parsed.action,
       }]);
       setMsgs(out);
       persist(out);
+
+      if (settings.autoSpeak || Boolean(voiceAudio)) {
+        speakMessage(botId, botText);
+      }
     } catch (e: any) {
       const errKind: ErrorKind = e instanceof GeminiError ? e.kind : 'unknown';
       const errMessage = e && e.message ? String(e.message) : 'Something went wrong. Please tap Retry.';
@@ -421,7 +553,16 @@ export default function CP9Screen() {
     if (msgs.length === 0 || busy) return;
     Alert.alert('Start a new chat?', 'The current conversation will be cleared.', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Clear', style: 'destructive', onPress: () => { setMsgs([]); persist([]); } },
+      {
+        text: 'Clear',
+        style: 'destructive',
+        onPress: () => {
+          Speech.stop().catch(() => {});
+          setSpeakingId(null);
+          setMsgs([]);
+          persist([]);
+        },
+      },
     ]);
   }
 
@@ -536,6 +677,20 @@ export default function CP9Screen() {
 
       {connected && (
         <View>
+          <Text style={[s.group, { marginTop: 22 }]}>VOICE & AUDIO</Text>
+          <View style={[s.box, { flexDirection: 'row', alignItems: 'center' }]}>
+            <View style={{ flex: 1, paddingRight: 10 }}>
+              <Text style={{ color: colors.text, fontSize: 14, fontWeight: '700' }}>Auto-speak replies</Text>
+              <Text style={s.help}>Read every CP9 answer aloud automatically (voice questions always reply aloud).</Text>
+            </View>
+            <Switch
+              value={settings.autoSpeak}
+              onValueChange={(v) => saveSettings({ ...settings, autoSpeak: v })}
+              trackColor={{ false: '#2A2A38', true: PURPLE + '99' }}
+              thumbColor={settings.autoSpeak ? PURPLE : '#8E8E9A'}
+            />
+          </View>
+
           <Text style={[s.group, { marginTop: 22 }]}>MODEL</Text>
           <View style={s.box}>
             <Text style={s.help}>
@@ -576,7 +731,7 @@ export default function CP9Screen() {
           </View>
 
           <Text style={s.privacy}>
-            {`What you type, and any photo you send, goes to Google's Gemini to generate an answer. Avoid sending Aadhaar numbers, passwords, or private documents. CP9 requires an internet connection.`}
+            {`What you type, speak, and any photo you send goes to Google's Gemini to generate an answer. Avoid sending Aadhaar numbers, passwords, or private documents.`}
           </Text>
         </View>
       )}
@@ -612,7 +767,7 @@ export default function CP9Screen() {
               <View style={s.bigLogo}><Ionicons name="sparkles" size={32} color="#fff" /></View>
               <Text style={s.helloTitle}>Hi, I am CP9</Text>
               <Text style={s.helloSub}>
-                Ask doubts in Physics, Maths, Mechanics, Civil, BME, or C programming. Follow-up questions keep context automatically.
+                Ask by text, tap the Mic to speak in English or Hinglish, or snap a Free-Body / Physics diagram.
               </Text>
               {needsSetup ? (
                 <TouchableOpacity style={s.primary} onPress={() => setShowSettings(true)}>
@@ -620,6 +775,10 @@ export default function CP9Screen() {
                 </TouchableOpacity>
               ) : (
                 <View style={{ width: '100%', marginTop: 18 }}>
+                  <TouchableOpacity style={[s.suggest, { borderColor: '#2979FF66', backgroundColor: '#141B30' }]} activeOpacity={0.8} onPress={() => addPhoto(true)}>
+                    <Text style={[s.suggestText, { color: '#9DB8FF' }]}>Analyze a Free-Body / Physics Diagram</Text>
+                    <Ionicons name="scan-outline" size={20} color="#9DB8FF" />
+                  </TouchableOpacity>
                   {SUGGEST.map((x) => (
                     <TouchableOpacity key={x.l} style={s.suggest} activeOpacity={0.8} onPress={() => (x.send ? send(x.l) : setInput(x.l))}>
                       <Text style={s.suggestText}>{x.l}</Text>
@@ -636,7 +795,13 @@ export default function CP9Screen() {
               <View key={m.id} style={s.userRow}>
                 <View style={[s.userBubble, m.failed && { opacity: 0.72 }]}>
                   {m.thumb ? <Image source={{ uri: m.thumb }} style={s.thumb} /> : m.hasImage ? <Text style={s.photoNote}>[photo]</Text> : null}
-                  {m.text !== '' && <Text style={s.userText}>{m.text}</Text>}
+                  {m.hasAudio && (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: m.text ? 4 : 0 }}>
+                      <Ionicons name="mic" size={14} color="#E6DEFF" />
+                      <Text style={[s.photoNote, { marginBottom: 0, marginLeft: 5 }]}>Voice message</Text>
+                    </View>
+                  )}
+                  {m.text !== '' && m.text !== '[Voice question]' && <Text style={s.userText}>{m.text}</Text>}
                 </View>
               </View>
             ) : (
@@ -687,12 +852,24 @@ export default function CP9Screen() {
                       )}
                     </View>
                   ) : (
-                    <TouchableOpacity onPress={() => copy(m)} style={s.copyBtn}>
-                      <Ionicons name={copied === m.id ? 'checkmark' : 'copy-outline'} size={15} color={copied === m.id ? '#00E676' : colors.textDim} />
-                      <Text style={[s.copyText, { color: copied === m.id ? '#00E676' : colors.textDim }]}>
-                        {copied === m.id ? 'Copied' : 'Copy'}
-                      </Text>
-                    </TouchableOpacity>
+                    <View style={s.botActions}>
+                      <TouchableOpacity onPress={() => copy(m)} style={[s.copyBtn, { marginRight: 18 }]}>
+                        <Ionicons name={copied === m.id ? 'checkmark' : 'copy-outline'} size={15} color={copied === m.id ? '#00E676' : colors.textDim} />
+                        <Text style={[s.copyText, { color: copied === m.id ? '#00E676' : colors.textDim }]}>
+                          {copied === m.id ? 'Copied' : 'Copy'}
+                        </Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity onPress={() => speakMessage(m.id, m.text)} style={s.copyBtn}>
+                        <Ionicons
+                          name={speakingId === m.id ? 'stop-circle-outline' : 'volume-high-outline'}
+                          size={16}
+                          color={speakingId === m.id ? '#FF5252' : '#B39DFF'}
+                        />
+                        <Text style={[s.copyText, { color: speakingId === m.id ? '#FF5252' : '#B39DFF' }]}>
+                          {speakingId === m.id ? 'Stop' : 'Listen'}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
                   )}
                 </View>
               </View>
@@ -717,8 +894,11 @@ export default function CP9Screen() {
         )}
       </View>
 
-      {msgs.length > 0 && connected && !busy && (
+      {msgs.length > 0 && connected && !busy && !recording && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.quickBar} contentContainerStyle={{ paddingHorizontal: 12 }}>
+          <TouchableOpacity style={[s.quickChip, { borderColor: '#2979FF66' }]} onPress={() => addPhoto(true)}>
+            <Text style={[s.quickChipText, { color: '#9DB8FF' }]}>Scan Diagram</Text>
+          </TouchableOpacity>
           {QUICK_CHIPS.map((c) => (
             <TouchableOpacity key={c.l} style={s.quickChip} onPress={() => send(c.p)}>
               <Text style={s.quickChipText}>{c.l}</Text>
@@ -730,31 +910,61 @@ export default function CP9Screen() {
       {img && (
         <View style={s.preview}>
           <Image source={{ uri: img.uri }} style={s.previewImg} />
-          <Text style={s.previewText}>Photo ready to send</Text>
-          <TouchableOpacity onPress={() => setImg(null)} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <View style={{ flex: 1 }}>
+            <Text style={s.previewText}>Photo ready</Text>
+            <TouchableOpacity
+              onPress={() => setDiagramMode(!diagramMode)}
+              style={[s.diagToggle, diagramMode && { backgroundColor: '#1D2B4A', borderColor: colors.accent }]}
+            >
+              <Ionicons name="scan-outline" size={13} color={diagramMode ? colors.accent : colors.textDim} />
+              <Text style={[s.diagText, diagramMode && { color: colors.accent }]}>
+                {diagramMode ? 'Diagram / FBD Mode ON' : 'Diagram / FBD Mode'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+          <TouchableOpacity onPress={() => { setImg(null); setDiagramMode(false); }} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
             <Ionicons name="close-circle" size={24} color={colors.textDim} />
           </TouchableOpacity>
         </View>
       )}
 
-      <View style={s.inputBar}>
-        <TouchableOpacity style={[s.attach, (busy || needsSetup) && { opacity: 0.5 }]} onPress={addPhoto} disabled={busy || needsSetup}>
-          <Ionicons name="camera" size={22} color={colors.textDim} />
-        </TouchableOpacity>
-        <TextInput
-          style={s.textIn}
-          value={input}
-          onChangeText={setInput}
-          placeholder={needsSetup ? 'Connect Gemini in settings first' : 'Ask CP9 a question...'}
-          placeholderTextColor={colors.textDim}
-          multiline
-          maxLength={4000}
-          editable={!needsSetup && !busy}
-        />
-        <TouchableOpacity style={[s.send, !canSend && { opacity: 0.35 }]} onPress={() => send()} disabled={!canSend}>
-          {busy ? <ActivityIndicator size="small" color="#fff" /> : <Ionicons name="arrow-up" size={22} color="#fff" />}
-        </TouchableOpacity>
-      </View>
+      {recording ? (
+        <View style={s.recBar}>
+          <TouchableOpacity style={s.recCancel} onPress={cancelVoice}>
+            <Ionicons name="trash-outline" size={20} color="#FF5252" />
+          </TouchableOpacity>
+          <View style={s.recMid}>
+            <View style={s.recDot} />
+            <Text style={s.recLabel}>Listening… 0:{recSec < 10 ? '0' : ''}{recSec}</Text>
+          </View>
+          <TouchableOpacity style={s.recSend} onPress={sendVoice}>
+            <Ionicons name="arrow-up" size={20} color="#fff" />
+            <Text style={s.recSendTxt}>Send</Text>
+          </TouchableOpacity>
+        </View>
+      ) : (
+        <View style={s.inputBar}>
+          <TouchableOpacity style={[s.attach, (busy || needsSetup) && { opacity: 0.5 }]} onPress={() => addPhoto(false)} disabled={busy || needsSetup}>
+            <Ionicons name="camera" size={21} color={colors.textDim} />
+          </TouchableOpacity>
+          <TouchableOpacity style={[s.attach, (busy || needsSetup) && { opacity: 0.5 }]} onPress={startVoice} disabled={busy || needsSetup}>
+            <Ionicons name="mic" size={21} color="#B39DFF" />
+          </TouchableOpacity>
+          <TextInput
+            style={s.textIn}
+            value={input}
+            onChangeText={setInput}
+            placeholder={needsSetup ? 'Connect Gemini in settings first' : 'Ask or tap Mic...'}
+            placeholderTextColor={colors.textDim}
+            multiline
+            maxLength={4000}
+            editable={!needsSetup && !busy}
+          />
+          <TouchableOpacity style={[s.send, !canSend && { opacity: 0.35 }]} onPress={() => send()} disabled={!canSend}>
+            {busy ? <ActivityIndicator size="small" color="#fff" /> : <Ionicons name="arrow-up" size={22} color="#fff" />}
+          </TouchableOpacity>
+        </View>
+      )}
     </KeyboardAvoidingView>
   );
 
@@ -777,6 +987,18 @@ export default function CP9Screen() {
           )}
         </View>
         {!showSettings && (
+          <TouchableOpacity
+            onPress={() => {
+              const nextSpeak = !settings.autoSpeak;
+              if (!nextSpeak) { Speech.stop().catch(() => {}); setSpeakingId(null); }
+              saveSettings({ ...settings, autoSpeak: nextSpeak });
+            }}
+            style={s.iconBtn}
+          >
+            <Ionicons name={settings.autoSpeak ? 'volume-high' : 'volume-mute-outline'} size={21} color={settings.autoSpeak ? '#B39DFF' : colors.textDim} />
+          </TouchableOpacity>
+        )}
+        {!showSettings && (
           <TouchableOpacity onPress={newChat} style={[s.iconBtn, (msgs.length === 0 || busy) && { opacity: 0.4 }]} disabled={msgs.length === 0 || busy}>
             <Ionicons name="create-outline" size={22} color={colors.text} />
           </TouchableOpacity>
@@ -795,17 +1017,17 @@ export default function CP9Screen() {
 const s = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.background },
   top: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 10, paddingTop: 6, paddingBottom: 8, borderBottomWidth: 1, borderBottomColor: colors.border },
-  iconBtn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  iconBtn: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center' },
   logo: { width: 32, height: 32, borderRadius: 10, backgroundColor: PURPLE, alignItems: 'center', justifyContent: 'center', marginRight: 10 },
   title: { color: colors.text, fontSize: 18, fontWeight: '900', letterSpacing: 0.5 },
   statusDot: { width: 6, height: 6, borderRadius: 3, marginRight: 6 },
   model: { color: colors.textDim, fontSize: 11 },
-  hello: { alignItems: 'center', paddingTop: 28, paddingHorizontal: 10 },
-  bigLogo: { width: 72, height: 72, borderRadius: 22, backgroundColor: PURPLE, alignItems: 'center', justifyContent: 'center', marginBottom: 14 },
-  helloTitle: { color: colors.text, fontSize: 24, fontWeight: '900' },
-  helloSub: { color: colors.textDim, fontSize: 14, textAlign: 'center', lineHeight: 20, marginTop: 6 },
-  suggest: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#1A1530', borderRadius: 14, borderWidth: 1, borderColor: '#5B3FD455', padding: 14, marginBottom: 8 },
-  suggestText: { flex: 1, color: '#D8CFFF', fontSize: 14, fontWeight: '600', paddingRight: 8 },
+  hello: { alignItems: 'center', paddingTop: 22, paddingHorizontal: 8 },
+  bigLogo: { width: 68, height: 68, borderRadius: 21, backgroundColor: PURPLE, alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
+  helloTitle: { color: colors.text, fontSize: 23, fontWeight: '900' },
+  helloSub: { color: colors.textDim, fontSize: 13.5, textAlign: 'center', lineHeight: 19, marginTop: 6 },
+  suggest: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#1A1530', borderRadius: 14, borderWidth: 1, borderColor: '#5B3FD455', padding: 13, marginBottom: 8 },
+  suggestText: { flex: 1, color: '#D8CFFF', fontSize: 13.5, fontWeight: '600', paddingRight: 8 },
   userRow: { alignItems: 'flex-end', marginBottom: 12 },
   userBubble: { maxWidth: '85%', backgroundColor: PURPLE, borderRadius: 18, borderBottomRightRadius: 4, padding: 12 },
   userText: { color: '#fff', fontSize: 15, lineHeight: 21 },
@@ -817,6 +1039,7 @@ const s = StyleSheet.create({
   errBubble: { borderColor: '#FF525266', backgroundColor: '#2A1518' },
   errText: { color: '#FFB4B4', fontSize: 14, lineHeight: 20 },
   errActions: { flexDirection: 'row', alignItems: 'center', marginTop: 4 },
+  botActions: { flexDirection: 'row', alignItems: 'center', marginTop: 2 },
   copyBtn: { flexDirection: 'row', alignItems: 'center', marginTop: 8, alignSelf: 'flex-start' },
   copyText: { color: colors.accent, fontSize: 12, fontWeight: '700', marginLeft: 5 },
   thinkingBubble: { flexDirection: 'row', alignItems: 'center', paddingVertical: 14 },
@@ -829,12 +1052,21 @@ const s = StyleSheet.create({
     borderWidth: 1, borderColor: '#8B72FF',
   },
   preview: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.card, marginHorizontal: 12, marginBottom: 6, borderRadius: 14, padding: 8, borderWidth: 1, borderColor: colors.border },
-  previewImg: { width: 44, height: 44, borderRadius: 8, marginRight: 10 },
-  previewText: { flex: 1, color: colors.text, fontSize: 13, fontWeight: '600' },
+  previewImg: { width: 46, height: 46, borderRadius: 8, marginRight: 10 },
+  previewText: { color: colors.text, fontSize: 13, fontWeight: '700' },
+  diagToggle: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', borderRadius: 8, borderWidth: 1, borderColor: colors.border, backgroundColor: '#1E1E2A', paddingHorizontal: 8, paddingVertical: 3, marginTop: 4 },
+  diagText: { color: colors.textDim, fontSize: 11, fontWeight: '700', marginLeft: 4 },
   inputBar: { flexDirection: 'row', alignItems: 'flex-end', paddingHorizontal: 10, paddingVertical: 8, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.background },
-  attach: { width: 42, height: 42, borderRadius: 21, backgroundColor: '#1E1E2A', alignItems: 'center', justifyContent: 'center', marginRight: 8 },
-  textIn: { flex: 1, maxHeight: 120, minHeight: 42, backgroundColor: '#1E1E2A', color: colors.text, borderRadius: 21, paddingHorizontal: 16, paddingTop: 11, paddingBottom: 11, fontSize: 15 },
-  send: { width: 42, height: 42, borderRadius: 21, backgroundColor: PURPLE, alignItems: 'center', justifyContent: 'center', marginLeft: 8 },
+  attach: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#1E1E2A', alignItems: 'center', justifyContent: 'center', marginRight: 6 },
+  textIn: { flex: 1, maxHeight: 120, minHeight: 40, backgroundColor: '#1E1E2A', color: colors.text, borderRadius: 20, paddingHorizontal: 14, paddingTop: 10, paddingBottom: 10, fontSize: 15 },
+  send: { width: 40, height: 40, borderRadius: 20, backgroundColor: PURPLE, alignItems: 'center', justifyContent: 'center', marginLeft: 6 },
+  recBar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 8, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: '#1B1118' },
+  recCancel: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#3A1515', alignItems: 'center', justifyContent: 'center' },
+  recMid: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
+  recDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: '#FF5252', marginRight: 8 },
+  recLabel: { color: '#FFB4B4', fontSize: 14, fontWeight: '700' },
+  recSend: { flexDirection: 'row', alignItems: 'center', backgroundColor: PURPLE, borderRadius: 20, paddingHorizontal: 14, height: 40 },
+  recSendTxt: { color: '#fff', fontWeight: '800', fontSize: 13, marginLeft: 5 },
   group: { color: colors.textDim, fontSize: 12, fontWeight: '800', letterSpacing: 1.3, marginBottom: 8 },
   box: { backgroundColor: colors.card, borderRadius: 16, borderWidth: 1, borderColor: colors.border, padding: 14 },
   help: { color: colors.textDim, fontSize: 13, lineHeight: 20 },
@@ -856,7 +1088,7 @@ const s = StyleSheet.create({
   actionBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', backgroundColor: PURPLE, borderRadius: 10, height: 36, marginTop: 10 },
   actionBtnText: { color: '#fff', fontSize: 12, fontWeight: '800', marginLeft: 6 },
   actionDoneText: { color: '#00E676', fontSize: 12, fontWeight: '800', marginTop: 8 },
-  quickBar: { maxHeight: 42, marginBottom: 4 },
+  quickBar: { maxHeight: 40, marginBottom: 4 },
   quickChip: { backgroundColor: '#1A1530', borderRadius: 16, borderWidth: 1, borderColor: '#5B3FD455', paddingHorizontal: 12, paddingVertical: 6, marginRight: 8, justifyContent: 'center' },
   quickChipText: { color: '#D8CFFF', fontSize: 12, fontWeight: '700' },
 });
