@@ -214,6 +214,12 @@ export default function CP9Screen() {
   }, [proxyMode]);
 
   useEffect(() => {
+    if (showSettings && connected && models.length === 0 && !keyBusy) {
+      listModels(key).then((list) => { if (list.length) setModels(list); }).catch(() => {});
+    }
+  }, [showSettings, connected, models.length, keyBusy, key]);
+
+  useEffect(() => {
     const id = setTimeout(() => {
       scroll.current?.scrollToEnd({ animated: true });
     }, 60);

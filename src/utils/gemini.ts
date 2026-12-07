@@ -5,16 +5,18 @@ const BASE = 'https://generativelanguage.googleapis.com/v1beta';
 const KEY_NAME = 'cp9_gemini_key';
 
 export const GEMINI_MODELS = [
-  'gemini-2.5-flash-lite',
   'gemini-2.5-flash',
-  'gemini-2.0-flash-lite',
+  'gemini-2.5-flash-lite',
   'gemini-2.0-flash',
+  'gemini-2.0-flash-lite',
 ] as const;
 
 export const DEFAULT_GEMINI_MODEL = GEMINI_MODELS[0];
 
 const MODEL_PREFERENCE: string[] = [
   ...GEMINI_MODELS,
+  'gemini-flash-latest',
+  'gemini-flash-lite-latest',
   'gemini-2.5-flash-preview-05-20',
   'gemini-2.0-flash-001',
 ];
@@ -93,9 +95,20 @@ function classifyError(status: number, text: string): { message: string; kind: E
       kind: 'auth',
     };
   }
-  if (status === 404 || (status === 400 && t.includes('model'))) {
+  const isModelNotSupported =
+    status === 404 ||
+    (status === 400 &&
+      (t.includes('not found') ||
+        t.includes('not supported') ||
+        t.includes('not available') ||
+        t.includes('unknown model') ||
+        t.includes('invalid model')));
+
+  if (isModelNotSupported) {
     return {
-      message: 'This model is not available for your key. Open CP9 settings and pick another model.',
+      message: text
+        ? `Model unavailable (${text}). Open CP9 settings and tap Refresh model list.`
+        : 'This model is not available for your key. Open CP9 settings and pick another model.',
       kind: 'model',
     };
   }
@@ -198,7 +211,7 @@ export async function listModels(key?: string | null): Promise<string[]> {
     .filter((m) => (m.supportedGenerationMethods || []).indexOf('generateContent') >= 0)
     .map((m) => String(m.name).replace('models/', ''))
     .filter((n) => n.indexOf('gemini') === 0)
-    .filter((n) => !/(image|tts|embedding|robotics|live|audio|computer|native|vision|aqa)/.test(n))
+    .filter((n) => !/(image|tts|embedding|robotics|live|audio|computer|native|vision|aqa|veo|imagen)/.test(n))
     .filter((n) => n.indexOf('flash') >= 0 || n.indexOf('pro') >= 0);
 
   return names.sort((a, b) => {
@@ -294,21 +307,48 @@ export async function ask(
     generationConfig: { temperature: 0.7, maxOutputTokens: 4096 },
   };
 
+  const sendForModel = (m: string) =>
+    proxy
+      ? callProxy('/api/chat', { model: m, ...payload })
+      : callDirect('/models/' + encodeURIComponent(m) + ':generateContent', key!, payload);
+
   let usedModel = activeModel;
   let j: any;
 
   try {
-    j = proxy
-      ? await callProxy('/api/chat', { model: usedModel, ...payload })
-      : await callDirect('/models/' + encodeURIComponent(usedModel) + ':generateContent', key!, payload);
+    j = await sendForModel(usedModel);
   } catch (e: any) {
-    if (!(e instanceof GeminiError) || e.kind !== 'model') throw e;
-    const alternatives = (await listModels(key)).filter((candidate) => candidate !== usedModel);
-    if (!alternatives.length) throw e;
-    usedModel = pickDefault(alternatives);
-    j = proxy
-      ? await callProxy('/api/chat', { model: usedModel, ...payload })
-      : await callDirect('/models/' + encodeURIComponent(usedModel) + ':generateContent', key!, payload);
+    if (!(e instanceof GeminiError) || (e.kind !== 'model' && e.kind !== 'rate_limit')) {
+      throw e;
+    }
+
+    let discovered: string[] = [];
+    try {
+      discovered = await listModels(key);
+    } catch {}
+
+    const candidates = Array.from(
+      new Set([...discovered, ...MODEL_PREFERENCE].filter((c) => c && c !== usedModel))
+    ).slice(0, 5);
+
+    if (candidates.length === 0) throw e;
+
+    let lastErr: any = e;
+    let succeeded = false;
+    for (const candidate of candidates) {
+      try {
+        j = await sendForModel(candidate);
+        usedModel = candidate;
+        succeeded = true;
+        break;
+      } catch (retryErr: any) {
+        lastErr = retryErr;
+        if (!(retryErr instanceof GeminiError) || (retryErr.kind !== 'model' && retryErr.kind !== 'rate_limit')) {
+          throw retryErr;
+        }
+      }
+    }
+    if (!succeeded) throw lastErr;
   }
 
   const cand = j && j.candidates && j.candidates[0];
