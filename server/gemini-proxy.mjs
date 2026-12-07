@@ -119,7 +119,7 @@ export function createProxyServer() {
     try {
       if (req.method === 'POST' && urlPath === '/api/chat') {
         const payload = await readJsonBody(req);
-        const model = typeof payload.model === 'string' && payload.model.trim() ? payload.model.trim() : 'gemini-2.5-flash';
+        const model = typeof payload.model === 'string' && payload.model.trim() ? payload.model.trim() : 'gemini-3.5-flash-lite';
         if (!/^[a-zA-Z0-9._-]+$/.test(model)) {
           sendJson(res, 400, { error: { message: 'Invalid model name.' } });
           return;

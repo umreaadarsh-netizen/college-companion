@@ -5,7 +5,7 @@ const BASE = 'https://generativelanguage.googleapis.com/v1beta';
 const KEY_NAME = 'cp9_gemini_key';
 
 // Single model used across all CP9 features (chat, diagram scan, voice, timetable scan, flashcards, study plan)
-export const GEMINI_MODEL = 'gemini-2.5-flash';
+export const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 
 export type Img = { mime: string; data: string };
 export type Msg = { role: 'user' | 'model'; text: string; image?: Img; audio?: Img };
@@ -179,7 +179,7 @@ export async function testModel(key?: string | null): Promise<void> {
 
   const probe = {
     contents: [{ role: 'user', parts: [{ text: 'Reply with OK' }] }],
-    generationConfig: { temperature: 0, maxOutputTokens: 8 },
+    generationConfig: { temperature: 0, maxOutputTokens: 32 },
   };
 
   if (proxy) {
@@ -255,7 +255,11 @@ export async function ask(key: string | null, system: string, history: Msg[]): P
 
   const cand = j && j.candidates && j.candidates[0];
   const parts: any[] = (cand && cand.content && cand.content.parts) || [];
-  const text = parts.map((p) => (p.text ? String(p.text) : '')).join('').trim();
+  const answerParts = parts.filter((p) => !p.thought);
+  const text = (answerParts.length > 0 ? answerParts : parts)
+    .map((p) => (p.text ? String(p.text) : ''))
+    .join('')
+    .trim();
 
   if (text) return text;
 
