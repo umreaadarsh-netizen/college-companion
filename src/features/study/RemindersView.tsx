@@ -28,7 +28,7 @@ export default function RemindersView() {
     setBusy(false);
   }
 
-  async function toggle(key: 'cls' | 'events' | 'att', on: boolean) {
+  async function toggle(key: 'cls' | 'events' | 'att' | 'assign', on: boolean) {
     if (on) {
       const ok = await ensurePermission();
       if (!ok) {
@@ -46,7 +46,7 @@ export default function RemindersView() {
     Alert.alert(sent ? 'Test sent' : 'Could not send', sent ? 'You should get a notification in about 5 seconds. You can lock the screen or leave the app.' : 'Scheduling failed on this device.');
   }
 
-  const row = (icon: string, color: string, title: string, sub: string, key: 'cls' | 'events' | 'att') => (
+  const row = (icon: string, color: string, title: string, sub: string, key: 'cls' | 'events' | 'att' | 'assign') => (
     <View style={st.card}>
       <View style={[st.icon, { backgroundColor: color + '26' }]}>
         <Ionicons name={icon as any} size={24} color={color} />
@@ -82,6 +82,7 @@ export default function RemindersView() {
       )}
 
       {row('ribbon', '#FF5252', 'Exams, tests and forms', 'The evening before (8 PM) and the morning of (8 AM)', 'events')}
+      {row('document-attach', '#AB47BC', 'Assignment deadlines', 'Evening before and morning of pending assignment due dates', 'assign')}
       {row('checkmark-done-circle', '#00E676', 'Attendance nudge', 'Mon to Sat at 5:30 PM, to mark the day', 'att')}
 
       <View style={st.status}>

@@ -7,6 +7,7 @@ import * as Sharing from 'expo-sharing';
 import { colors } from '../../theme/colors';
 import { subjects } from '../../constants/subjects';
 import { daysFromToday, prettyDate, ymd } from '../../utils/dates';
+import { rescheduleAll } from '../../utils/reminders';
 import DatePicker from '../../components/DatePicker';
 import {
   Assignment, Attach, KINDS, uid, loadAssignments, saveAssignments, dueLabel, dueColor,
@@ -36,7 +37,7 @@ export default function AssignmentsView() {
 
   useEffect(() => { loadAssignments().then(setItems); }, []);
 
-  const upd = (a: Assignment[]) => { setItems(a); saveAssignments(a); };
+  const upd = (a: Assignment[]) => { setItems(a); saveAssignments(a); rescheduleAll().catch(() => {}); };
 
   function openNew() {
     setForm({ id: null, title: '', subject: subjects[0].name, kind: 'Assignment', due: ymd(new Date(Date.now() + 86400000 * 3)), note: '', done: false, attachments: [], origIds: [] });
@@ -186,7 +187,7 @@ export default function AssignmentsView() {
           <View style={s.empty}>
             <Ionicons name="document-attach-outline" size={36} color={colors.textDim} />
             <Text style={s.emptyText}>No assignments yet</Text>
-            <Text style={s.emptySub}>Tap + to add one. You can attach the teacher's photos and PDFs too.</Text>
+            <Text style={s.emptySub}>Tap + to add one. You can attach the teacher&apos;s photos and PDFs too.</Text>
           </View>
         )}
         {groupBlock('OVERDUE', overdue, '#FF5252')}
@@ -235,7 +236,7 @@ export default function AssignmentsView() {
                 <Text style={s.dateText}>{form ? prettyDate(form.due) : ''}</Text>
               </TouchableOpacity>
 
-              <Text style={s.label}>Teacher's material and your work</Text>
+              <Text style={s.label}>Teacher&apos;s material and your work</Text>
               <View style={{ flexDirection: 'row' }}>
                 <TouchableOpacity style={s.attBtn} onPress={() => attach('camera')}>
                   <Ionicons name="camera" size={20} color="#2979FF" />

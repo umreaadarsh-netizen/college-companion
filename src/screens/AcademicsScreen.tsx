@@ -22,11 +22,11 @@ export default function AcademicsScreen() {
   const [view, setView] = useState<string>('hub');
   const route = useRoute<any>();
   const nav = useNavigation<any>();
+  const openParam = route.params?.open;
   useFocusEffect(
     useCallback(() => {
-      const o = route.params && route.params.open;
-      if (o) { setView(o); nav.setParams({ open: undefined }); }
-    }, [route.params])
+      if (openParam) { setView(openParam); nav.setParams({ open: undefined }); }
+    }, [nav, openParam])
   );
   const current = items.find((i) => i.id === view);
 

@@ -44,7 +44,7 @@ export default function RichText({ text }: { text: string }) {
 
     const h = line.match(/^\s*#{1,6}\s+(.*)$/);
     if (h) {
-      out.push(<Text key={'h' + k++} style={s.heading}>{inline(h[1], s.heading, 'h' + k)}</Text>);
+      out.push(<Text key={'h' + k++} style={s.heading} selectable>{inline(h[1], s.heading, 'h' + k)}</Text>);
       i++;
       continue;
     }
@@ -56,7 +56,7 @@ export default function RichText({ text }: { text: string }) {
       out.push(
         <View key={'b' + k++} style={[s.bulletRow, { marginLeft: indent * 14 }]}>
           <Text style={s.bullet}>{marker}</Text>
-          <Text style={s.body}>{inline(b[3], s.body, 'b' + k)}</Text>
+          <Text style={s.body} selectable>{inline(b[3], s.body, 'b' + k)}</Text>
         </View>
       );
       i++;

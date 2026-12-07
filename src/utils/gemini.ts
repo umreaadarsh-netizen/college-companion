@@ -1,63 +1,198 @@
+import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 
 const BASE = 'https://generativelanguage.googleapis.com/v1beta';
 const KEY_NAME = 'cp9_gemini_key';
 
+export const GEMINI_MODELS = [
+  'gemini-2.5-flash-lite',
+  'gemini-2.5-flash',
+  'gemini-2.0-flash-lite',
+  'gemini-2.0-flash',
+] as const;
+
+export const DEFAULT_GEMINI_MODEL = GEMINI_MODELS[0];
+
+const MODEL_PREFERENCE: string[] = [
+  ...GEMINI_MODELS,
+  'gemini-2.5-flash-preview-05-20',
+  'gemini-2.0-flash-001',
+];
+
 export type Img = { mime: string; data: string };
 export type Msg = { role: 'user' | 'model'; text: string; image?: Img };
+export type ErrorKind = 'network' | 'auth' | 'model' | 'rate_limit' | 'content' | 'server' | 'unknown';
 
-// ---------- key (stored in the phone's encrypted storage) ----------
-export async function getKey(): Promise<string | null> {
-  try { return await SecureStore.getItemAsync(KEY_NAME); } catch { return null; }
+let memoryKey: string | null = null;
+
+export function getProxyUrl(): string {
+  return (process.env.EXPO_PUBLIC_AI_PROXY_URL || '').trim().replace(/\/+$/, '');
 }
-export async function setKey(k: string) { await SecureStore.setItemAsync(KEY_NAME, k.trim()); }
-export async function clearKey() { try { await SecureStore.deleteItemAsync(KEY_NAME); } catch {} }
+
+export function isProxyMode(): boolean {
+  return getProxyUrl().length > 0;
+}
+
+// ---------- key (stored in encrypted device storage on mobile, session memory on web) ----------
+export async function getKey(): Promise<string | null> {
+  if (Platform.OS === 'web') return memoryKey;
+  try {
+    return await SecureStore.getItemAsync(KEY_NAME);
+  } catch {
+    return memoryKey;
+  }
+}
+
+export async function setKey(k: string): Promise<void> {
+  const clean = k.trim();
+  memoryKey = clean;
+  if (Platform.OS === 'web') return;
+  try {
+    await SecureStore.setItemAsync(KEY_NAME, clean);
+  } catch {
+    throw new GeminiError('Could not save your key to encrypted device storage.', 0, 'unknown');
+  }
+}
+
+export async function clearKey(): Promise<void> {
+  memoryKey = null;
+  if (Platform.OS === 'web') return;
+  try {
+    await SecureStore.deleteItemAsync(KEY_NAME);
+  } catch {}
+}
 
 export class GeminiError extends Error {
   code: number;
-  constructor(message: string, code: number) { super(message); this.code = code; }
+  kind: ErrorKind;
+  constructor(message: string, code: number, kind: ErrorKind = 'unknown') {
+    super(message);
+    this.name = 'GeminiError';
+    this.code = code;
+    this.kind = kind;
+  }
 }
 
-function friendly(status: number, text: string): string {
+function classifyError(status: number, text: string): { message: string; kind: ErrorKind } {
   const t = text.toLowerCase();
-  if (status === 400 && (t.indexOf('api key') >= 0 || t.indexOf('api_key') >= 0)) return 'Your Gemini key was rejected. Open CP9 settings and paste it again.';
-  if (status === 401 || status === 403) return 'Your key is not allowed to use this. Check it in CP9 settings, or make a new one in Google AI Studio.';
-  if (status === 404) return 'This model is not available for your key. Open CP9 settings and pick another model.';
-  if (status === 429) return 'Too many requests, or the free limit is used up. Wait a minute and try again, or pick a lighter model (Flash-Lite) in settings.';
-  if (status === 500 || status === 503) return 'Google is busy right now. Try again in a moment.';
-  return 'Something went wrong (code ' + status + '). Try again.';
+  if (status === 503 && t.includes('gemini_api_key')) {
+    return {
+      message: 'The AI backend proxy is missing GEMINI_API_KEY in its .env configuration.',
+      kind: 'auth',
+    };
+  }
+  if (status === 400 && (t.includes('api key') || t.includes('api_key'))) {
+    return {
+      message: 'Your Gemini key was rejected. Open CP9 settings and paste a valid key.',
+      kind: 'auth',
+    };
+  }
+  if (status === 401 || status === 403) {
+    return {
+      message: 'Your Gemini key is not authorized. Check it in CP9 settings or create a new one in Google AI Studio.',
+      kind: 'auth',
+    };
+  }
+  if (status === 404 || (status === 400 && t.includes('model'))) {
+    return {
+      message: 'This model is not available for your key. Open CP9 settings and pick another model.',
+      kind: 'model',
+    };
+  }
+  if (status === 429) {
+    return {
+      message: 'Too many requests, or the free limit is temporarily reached. Wait a moment and tap Retry, or pick a Flash-Lite model in settings.',
+      kind: 'rate_limit',
+    };
+  }
+  if (status >= 500 && status <= 599) {
+    return {
+      message: 'The AI service is busy right now. Please tap Retry in a moment.',
+      kind: 'server',
+    };
+  }
+  return {
+    message: text ? `Something went wrong (${status}): ${text}` : `Something went wrong (code ${status}). Try again.`,
+    kind: 'unknown',
+  };
 }
 
-async function call(url: string, key: string, body?: object): Promise<any> {
+function isOffline(): boolean {
+  return typeof navigator !== 'undefined' && navigator.onLine === false;
+}
+
+async function requestJson(url: string, headers: Record<string, string>, body?: object): Promise<any> {
+  if (isOffline()) {
+    throw new GeminiError('No internet connection. Connect to Wi-Fi or mobile data and tap Retry.', 0, 'network');
+  }
+
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 60000);
   try {
     const res = await fetch(url, {
       method: body ? 'POST' : 'GET',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      headers,
       body: body ? JSON.stringify(body) : undefined,
       signal: ctl.signal,
     });
     const raw = await res.text();
     let json: any = null;
-    try { json = JSON.parse(raw); } catch {}
+    try {
+      json = raw ? JSON.parse(raw) : null;
+    } catch {}
     if (!res.ok) {
       const msg = json && json.error && json.error.message ? String(json.error.message) : raw;
-      throw new GeminiError(friendly(res.status, msg), res.status);
+      const mapped = classifyError(res.status, msg);
+      throw new GeminiError(mapped.message, res.status, mapped.kind);
+    }
+    if (!json) {
+      throw new GeminiError('Received an unreadable response from the AI service. Please tap Retry.', 0, 'server');
     }
     return json;
   } catch (e: any) {
     if (e instanceof GeminiError) throw e;
-    if (e && e.name === 'AbortError') throw new GeminiError('That took too long. Check your internet and try again.', 0);
-    throw new GeminiError('Could not reach Gemini. Check your internet connection.', 0);
+    if (e && e.name === 'AbortError') {
+      throw new GeminiError('The request timed out. Check your internet connection and tap Retry.', 0, 'network');
+    }
+    throw new GeminiError('Could not reach the AI service. Check your internet connection and tap Retry.', 0, 'network');
   } finally {
     clearTimeout(timer);
   }
 }
 
-// models this key can use for chat, best guesses first
-export async function listModels(key: string): Promise<string[]> {
-  const j = await call(BASE + '/models?pageSize=200', key);
+async function callDirect(endpoint: string, key: string, body?: object): Promise<any> {
+  return requestJson(
+    BASE + endpoint,
+    { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+    body
+  );
+}
+
+async function callProxy(endpoint: string, body?: object): Promise<any> {
+  return requestJson(
+    getProxyUrl() + endpoint,
+    { 'Content-Type': 'application/json' },
+    body
+  );
+}
+
+function modelVersion(name: string): number {
+  const m = name.match(/gemini-(\d+(?:\.\d+)?)/);
+  return m ? parseFloat(m[1]) : 0;
+}
+
+function isPreview(name: string): boolean {
+  return /(preview|exp|experimental)/.test(name);
+}
+
+// Models this key/proxy can use for chat, ordered with most reliable free-tier models first.
+export async function listModels(key?: string | null): Promise<string[]> {
+  const j = isProxyMode()
+    ? await callProxy('/api/models')
+    : key
+      ? await callDirect('/models?pageSize=200', key)
+      : (() => { throw new GeminiError('Add your Gemini API key in CP9 settings first.', 401, 'auth'); })();
+
   const all: any[] = (j && j.models) || [];
   const names = all
     .filter((m) => (m.supportedGenerationMethods || []).indexOf('generateContent') >= 0)
@@ -65,45 +200,119 @@ export async function listModels(key: string): Promise<string[]> {
     .filter((n) => n.indexOf('gemini') === 0)
     .filter((n) => !/(image|tts|embedding|robotics|live|audio|computer|native|vision|aqa)/.test(n))
     .filter((n) => n.indexOf('flash') >= 0 || n.indexOf('pro') >= 0);
-  const ver = (n: string) => {
-    const m = n.match(/gemini-(\d+(?:\.\d+)?)/);
-    return m ? parseFloat(m[1]) : 0;
-  };
+
   return names.sort((a, b) => {
-    const la = a.indexOf('lite') >= 0 ? 1 : 0;
-    const lb = b.indexOf('lite') >= 0 ? 1 : 0;
-    if (la !== lb) return la - lb;
-    return ver(b) - ver(a) || (a < b ? -1 : 1);
+    const pa = MODEL_PREFERENCE.indexOf(a);
+    const pb = MODEL_PREFERENCE.indexOf(b);
+    if (pa >= 0 || pb >= 0) return (pa < 0 ? 999 : pa) - (pb < 0 ? 999 : pb);
+
+    const pva = isPreview(a) ? 1 : 0;
+    const pvb = isPreview(b) ? 1 : 0;
+    if (pva !== pvb) return pva - pvb;
+
+    const va = modelVersion(a);
+    const vb = modelVersion(b);
+    if (va !== vb) return vb - va;
+
+    const rank = (n: string) => (n.includes('flash-lite') ? 0 : n.includes('flash') ? 1 : 2);
+    const ra = rank(a);
+    const rb = rank(b);
+    if (ra !== rb) return ra - rb;
+
+    return a.localeCompare(b);
   });
 }
 
-// picks a sensible starting model: the newest Flash-Lite (most generous free limits), else the newest Flash
+// Picks a sensible starting model: stable Flash-Lite first, then stable Flash, then best available.
 export function pickDefault(models: string[]): string {
-  const lite = models.filter((n) => n.indexOf('flash-lite') >= 0 && n.indexOf('preview') < 0);
-  const liteAny = models.filter((n) => n.indexOf('flash-lite') >= 0);
-  const flash = models.filter((n) => n.indexOf('flash') >= 0);
+  for (const preferred of MODEL_PREFERENCE) {
+    if (models.indexOf(preferred) >= 0) return preferred;
+  }
+  const lite = models.filter((n) => n.includes('flash-lite') && !isPreview(n));
+  const liteAny = models.filter((n) => n.includes('flash-lite'));
+  const flash = models.filter((n) => n.includes('flash') && !isPreview(n));
   const pool = lite.length ? lite : liteAny.length ? liteAny : flash.length ? flash : models;
-  return pool.length ? pool[0] : 'gemini-3.1-flash-lite';
+  return pool.length ? pool[0] : DEFAULT_GEMINI_MODEL;
 }
 
-export async function ask(key: string, model: string, system: string, history: Msg[]): Promise<string> {
-  const contents = history.map((m) => {
+export function sanitizeHistory(history: Msg[]): { role: 'user' | 'model'; parts: any[] }[] {
+  const cleaned = history.filter((m) => m.text.trim().length > 0 || Boolean(m.image));
+  while (cleaned.length > 0 && cleaned[0].role === 'model') cleaned.shift();
+
+  const out: { role: 'user' | 'model'; parts: any[] }[] = [];
+  for (const m of cleaned) {
     const parts: any[] = [];
-    if (m.text) parts.push({ text: m.text });
+    if (m.text.trim()) parts.push({ text: m.text.trim() });
     if (m.image) parts.push({ inlineData: { mimeType: m.image.mime, data: m.image.data } });
-    if (parts.length === 0) parts.push({ text: '(empty)' });
-    return { role: m.role, parts };
-  });
-  const j = await call(BASE + '/models/' + model + ':generateContent', key, {
+    if (parts.length === 0) continue;
+
+    const prev = out[out.length - 1];
+    if (prev && prev.role === m.role) {
+      prev.parts.push(...parts);
+    } else {
+      out.push({ role: m.role, parts });
+    }
+  }
+  return out;
+}
+
+export async function ask(
+  key: string | null,
+  model: string,
+  system: string,
+  history: Msg[]
+): Promise<{ text: string; model: string }> {
+  const proxy = isProxyMode();
+  if (!proxy && !key) {
+    throw new GeminiError('Add your Gemini API key in CP9 settings to start chatting.', 401, 'auth');
+  }
+
+  const contents = sanitizeHistory(history);
+  if (contents.length === 0) {
+    throw new GeminiError('Please enter a question or attach a photo before sending.', 400, 'unknown');
+  }
+
+  const activeModel = (model || DEFAULT_GEMINI_MODEL).trim();
+  const payload = {
     systemInstruction: { parts: [{ text: system }] },
     contents,
     generationConfig: { temperature: 0.7, maxOutputTokens: 4096 },
-  });
+  };
+
+  let usedModel = activeModel;
+  let j: any;
+
+  try {
+    j = proxy
+      ? await callProxy('/api/chat', { model: usedModel, ...payload })
+      : await callDirect('/models/' + encodeURIComponent(usedModel) + ':generateContent', key!, payload);
+  } catch (e: any) {
+    if (!(e instanceof GeminiError) || e.kind !== 'model') throw e;
+    const alternatives = (await listModels(key)).filter((candidate) => candidate !== usedModel);
+    if (!alternatives.length) throw e;
+    usedModel = pickDefault(alternatives);
+    j = proxy
+      ? await callProxy('/api/chat', { model: usedModel, ...payload })
+      : await callDirect('/models/' + encodeURIComponent(usedModel) + ':generateContent', key!, payload);
+  }
+
   const cand = j && j.candidates && j.candidates[0];
   const parts: any[] = (cand && cand.content && cand.content.parts) || [];
-  const text = parts.map((p) => (p.text ? p.text : '')).join('').trim();
-  if (text) return text;
-  if (j && j.promptFeedback && j.promptFeedback.blockReason) throw new GeminiError('CP9 could not answer that one. Try rephrasing it.', 0);
-  if (cand && cand.finishReason === 'SAFETY') throw new GeminiError('CP9 could not answer that one. Try rephrasing it.', 0);
-  throw new GeminiError('CP9 sent back an empty answer. Please try again.', 0);
+  const text = parts.map((p) => (p.text ? String(p.text) : '')).join('').trim();
+
+  if (text) return { text, model: usedModel };
+
+  const blockReason = j && j.promptFeedback && j.promptFeedback.blockReason;
+  const finishReason = cand && cand.finishReason;
+  if (
+    blockReason ||
+    finishReason === 'SAFETY' ||
+    finishReason === 'RECITATION' ||
+    finishReason === 'PROHIBITED_CONTENT' ||
+    finishReason === 'BLOCKLIST' ||
+    finishReason === 'SPII'
+  ) {
+    throw new GeminiError('CP9 could not answer that one. Try rephrasing your question.', 0, 'content');
+  }
+  throw new GeminiError('CP9 sent back an empty answer. Please tap Retry.', 0, 'server');
 }

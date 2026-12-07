@@ -98,7 +98,7 @@ export default function DocumentsScreen() {
       };
       updDocs([doc, ...docs]);
       setDraft(null);
-    } catch (e) {
+    } catch {
       Alert.alert('Could not save', 'Something went wrong while saving this file. Please try again.');
     }
     setSaving(false);

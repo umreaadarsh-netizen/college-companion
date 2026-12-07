@@ -135,7 +135,7 @@ export default function AttendanceCard() {
 
       {today.length > 0 && (
         <View style={[s.box, { marginTop: 10, paddingVertical: 6 }]}>
-          <Text style={s.sub}>Mark today's classes</Text>
+          <Text style={s.sub}>Mark today&apos;s classes</Text>
           {today.map((c, i) => {
             const cur = marks[dk] && marks[dk][classKey(c)];
             return (

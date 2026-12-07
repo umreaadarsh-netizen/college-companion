@@ -28,41 +28,37 @@ export default function PomodoroView() {
   const [running, setRunning] = useState(false);
   const [stats, setStats] = useState<Stats>({});
   const endRef = useRef(0);
-  const statsRef = useRef<Stats>({});
-  statsRef.current = stats;
 
   useEffect(() => {
     AsyncStorage.getItem(KEY).then((d) => d && setStats(JSON.parse(d))).catch(() => {});
   }, []);
-
-  function finish() {
-    setRunning(false);
-    Vibration.vibrate([0, 600, 250, 600]);
-    if (mode === 'focus') {
-      const k = dateKey(new Date());
-      const cur = statsRef.current[k] || { s: 0, m: 0 };
-      const next = { ...statsRef.current, [k]: { s: cur.s + 1, m: cur.m + focusMin } };
-      setStats(next);
-      AsyncStorage.setItem(KEY, JSON.stringify(next)).catch(() => {});
-      setMode('break');
-      setLeft(breakMin * 60);
-    } else {
-      setMode('focus');
-      setLeft(focusMin * 60);
-    }
-  }
-  const finishRef = useRef(finish);
-  finishRef.current = finish;
 
   useEffect(() => {
     if (!running) return;
     const id = setInterval(() => {
       const r = Math.max(0, Math.round((endRef.current - Date.now()) / 1000));
       setLeft(r);
-      if (r <= 0) finishRef.current();
+      if (r <= 0) {
+        setRunning(false);
+        Vibration.vibrate([0, 600, 250, 600]);
+        if (mode === 'focus') {
+          setStats((curStats) => {
+            const k = dateKey(new Date());
+            const cur = curStats[k] || { s: 0, m: 0 };
+            const next = { ...curStats, [k]: { s: cur.s + 1, m: cur.m + focusMin } };
+            AsyncStorage.setItem(KEY, JSON.stringify(next)).catch(() => {});
+            return next;
+          });
+          setMode('break');
+          setLeft(breakMin * 60);
+        } else {
+          setMode('focus');
+          setLeft(focusMin * 60);
+        }
+      }
     }, 500);
     return () => clearInterval(id);
-  }, [running]);
+  }, [running, mode, focusMin, breakMin]);
 
   const total = (mode === 'focus' ? focusMin : breakMin) * 60;
   const progress = total > 0 ? 1 - left / total : 0;

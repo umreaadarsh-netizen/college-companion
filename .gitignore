@@ -3,6 +3,7 @@
 dist/
 web-build/
 expo-env.d.ts
+.env
 .env*.local
 *.jks
 *.p8

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity, ScrollView, Modal, TextInput, Alert,
   BackHandler, KeyboardAvoidingView, Platform,
@@ -114,19 +114,36 @@ export default function NotesScreen() {
   }
 
   // ---------- back button (phone's back key goes up one level) ----------
-  function onBack(): boolean {
-    if (editing) { closeEditor(); return true; }
-    if (unitId) { setUnitId(null); return true; }
-    if (subject) { setSubject(null); return true; }
-    return false;
-  }
-  const backRef = useRef(onBack);
-  backRef.current = onBack;
   useFocusEffect(
     useCallback(() => {
-      const h = BackHandler.addEventListener('hardwareBackPress', () => backRef.current());
+      const h = BackHandler.addEventListener('hardwareBackPress', () => {
+        if (editing) {
+          if (subject && unitId) {
+            const title = editing.title.trim();
+            const body = editing.body;
+            if (title || body.trim()) {
+              const finalTitle = title || body.trim().split('\n')[0].slice(0, 40) || 'Untitled';
+              const now = Date.now();
+              if (editing.id) {
+                const next = notes.map((n) => (n.id === editing.id ? { ...n, title: finalTitle, body, updated: now } : n));
+                setNotes(next);
+                saveNotes(next);
+              } else {
+                const next = [{ id: uid(), subject, unitId, title: finalTitle, body, created: now, updated: now }, ...notes];
+                setNotes(next);
+                saveNotes(next);
+              }
+            }
+          }
+          setEditing(null);
+          return true;
+        }
+        if (unitId) { setUnitId(null); return true; }
+        if (subject) { setSubject(null); return true; }
+        return false;
+      });
       return () => h.remove();
-    }, [])
+    }, [editing, notes, subject, unitId])
   );
 
   if (!ready) return <SafeAreaView style={s.safe} />;

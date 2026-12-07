@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Modal } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { colors } from '../theme/colors';
@@ -11,13 +11,15 @@ export default function DatePicker({ visible, value, onPick, onClose }: Props) {
   const [year, setYear] = useState(base.getFullYear());
   const [month, setMonth] = useState(base.getMonth());
 
-  useEffect(() => {
-    if (visible) {
-      const b = value ? parseYmd(value) : new Date();
-      setYear(b.getFullYear());
-      setMonth(b.getMonth());
-    }
-  }, [visible]);
+  const [prevVisible, setPrevVisible] = useState(false);
+  if (visible && !prevVisible) {
+    const b = value ? parseYmd(value) : new Date();
+    setYear(b.getFullYear());
+    setMonth(b.getMonth());
+    setPrevVisible(true);
+  } else if (!visible && prevVisible) {
+    setPrevVisible(false);
+  }
 
   function move(n: number) {
     const d = new Date(year, month + n, 1);

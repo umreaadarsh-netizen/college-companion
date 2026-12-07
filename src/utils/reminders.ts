@@ -3,9 +3,10 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Batch } from '../constants/timetable';
 import { events } from '../constants/calendar';
 import { classesFor, startMin, endMin, titleOf, fmt } from './schedule';
+import { loadAssignments } from '../features/assignments/store';
 
-export type Settings = { cls: boolean; lead: number; events: boolean; att: boolean };
-export const defaultSettings: Settings = { cls: false, lead: 10, events: false, att: false };
+export type Settings = { cls: boolean; lead: number; events: boolean; att: boolean; assign: boolean };
+export const defaultSettings: Settings = { cls: false, lead: 10, events: false, att: false, assign: false };
 
 const KEY = 'reminders_v1';
 const CHANNEL = 'reminders';
@@ -29,9 +30,10 @@ export function setupNotifications() {
         shouldSetBadge: false,
       }),
     });
+    const channelImportance = (Notifications as any).AndroidImportance?.HIGH ?? 4;
     Notifications.setNotificationChannelAsync(CHANNEL, {
       name: 'Reminders',
-      importance: Notifications.AndroidImportance.HIGH,
+      importance: channelImportance,
     }).catch(() => {});
   } catch {}
 }
@@ -64,7 +66,7 @@ export async function rescheduleAll(): Promise<number> {
   try {
     await Notifications.cancelAllScheduledNotificationsAsync();
     const s = await loadSettings();
-    if (!s.cls && !s.events && !s.att) return 0;
+    if (!s.cls && !s.events && !s.att && !s.assign) return 0;
     const p = await Notifications.getPermissionsAsync();
     if (!p.granted) return 0;
 
@@ -111,6 +113,23 @@ export async function rescheduleAll(): Promise<number> {
           const last = when(end, 8);
           if (day.getTime() > now) n += await add(e.title + ' opens', 'Submission starts today.', { type: T.DATE, date: day, channelId: CHANNEL });
           if (last.getTime() > now && end.getTime() !== start.getTime()) n += await add('Last day: ' + e.title, 'Submit it today.', { type: T.DATE, date: last, channelId: CHANNEL });
+        }
+      }
+    }
+
+    // ----- pending assignment deadline reminders -----
+    if (s.assign) {
+      const now = Date.now();
+      const pending = (await loadAssignments()).filter((a) => !a.done && /^\d{4}-\d{2}-\d{2}$/.test(a.due));
+      for (const a of pending) {
+        const dueDate = parse(a.due);
+        const eve = new Date(dueDate.getFullYear(), dueDate.getMonth(), dueDate.getDate() - 1, 20, 0, 0);
+        const morn = new Date(dueDate.getFullYear(), dueDate.getMonth(), dueDate.getDate(), 8, 0, 0);
+        if (eve.getTime() > now) {
+          n += await add(`Due tomorrow: ${a.title}`, `${a.subject} (${a.kind})`, { type: T.DATE, date: eve, channelId: CHANNEL });
+        }
+        if (morn.getTime() > now) {
+          n += await add(`Due today: ${a.title}`, `${a.subject} (${a.kind})`, { type: T.DATE, date: morn, channelId: CHANNEL });
         }
       }
     }

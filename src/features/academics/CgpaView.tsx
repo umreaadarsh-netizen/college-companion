@@ -162,7 +162,7 @@ export default function CgpaView() {
                 </View>
               );
             })}
-            <Text style={st.note}>CGPA = sum of (SGPA x credits) divided by total credits. Percentage is approximate (CGPA x {PERCENT_FACTOR}); check your college's rule for the official value.</Text>
+            <Text style={st.note}>CGPA = sum of (SGPA x credits) divided by total credits. Percentage is approximate (CGPA x {PERCENT_FACTOR}); check your college&apos;s rule for the official value.</Text>
           </View>
         )}
       </ScrollView>

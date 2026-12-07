@@ -12,6 +12,7 @@ import MoreScreen from './src/screens/MoreScreen';
 import CalculatorScreen from './src/screens/CalculatorScreen';
 import CP9Screen from './src/screens/CP9Screen';
 import { setupNotifications, rescheduleAll } from './src/utils/reminders';
+import { loadCustomSchedule } from './src/utils/schedule';
 
 const Tab = createBottomTabNavigator();
 
@@ -33,7 +34,7 @@ const theme = {
 export default function App() {
   useEffect(() => {
     setupNotifications();
-    rescheduleAll().catch(() => {});
+    loadCustomSchedule().then(() => rescheduleAll()).catch(() => {});
   }, []);
 
   return (

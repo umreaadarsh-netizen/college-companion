@@ -25,6 +25,7 @@ export async function loadMarks(): Promise<Marks> {
 export const saveMarks = (m: Marks) => AsyncStorage.setItem(MK, JSON.stringify(m)).catch(() => {});
 
 export const dateKey = (d: Date) => d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+export const nextHistId = () => 'm' + Date.now() + Math.floor(Math.random() * 1000);
 
 export function info(r: Rec | undefined) {
   if (!r || r.t === 0) return { state: 'none' as const, pct: null as number | null, skip: 0, need: 0 };
@@ -41,6 +42,15 @@ export function info(r: Rec | undefined) {
 export type Entry = { k: string; s: string; t: 'P' | 'A' };
 export type Hist = Record<string, Entry[]>;
 const HK = 'att_hist_v1';
+const HOL_KEY = 'att_holidays_v1';
+
+export async function loadHolidays(): Promise<string[]> {
+  try {
+    const d = await AsyncStorage.getItem(HOL_KEY);
+    return d ? JSON.parse(d) : [];
+  } catch { return []; }
+}
+export const saveHolidays = (h: string[]) => AsyncStorage.setItem(HOL_KEY, JSON.stringify(h)).catch(() => {});
 
 export async function loadHist(): Promise<Hist> {
   try {

@@ -1,5 +1,43 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { subjects } from '../constants/subjects';
-import { schedule, ClassItem, Batch, periodStarts, PERIOD_LEN } from '../constants/timetable';
+import { schedule as defaultSchedule, ClassItem, Batch, periodStarts, PERIOD_LEN } from '../constants/timetable';
+
+const CUSTOM_KEY = 'custom_timetable_v1';
+
+let activeSchedule: ClassItem[] = defaultSchedule;
+let usingCustom = false;
+
+export const getSchedule = (): ClassItem[] => activeSchedule;
+export const hasCustomSchedule = (): boolean => usingCustom;
+
+export async function loadCustomSchedule(): Promise<ClassItem[]> {
+  try {
+    const raw = await AsyncStorage.getItem(CUSTOM_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        activeSchedule = parsed;
+        usingCustom = true;
+        return activeSchedule;
+      }
+    }
+  } catch {}
+  activeSchedule = defaultSchedule;
+  usingCustom = false;
+  return activeSchedule;
+}
+
+export async function saveCustomSchedule(items: ClassItem[]): Promise<void> {
+  activeSchedule = items;
+  usingCustom = true;
+  await AsyncStorage.setItem(CUSTOM_KEY, JSON.stringify(items)).catch(() => {});
+}
+
+export async function resetCustomSchedule(): Promise<void> {
+  activeSchedule = defaultSchedule;
+  usingCustom = false;
+  await AsyncStorage.removeItem(CUSTOM_KEY).catch(() => {});
+}
 
 const extra: Record<string, { color: string; icon: string }> = {
   TG: { color: '#26C6DA', icon: 'people-outline' },
@@ -13,8 +51,8 @@ export const subjectColor = (name: string) =>
 export const subjectIcon = (name: string) =>
   subjects.find((s) => s.name === name)?.icon || extra[name]?.icon || 'book-outline';
 
-export const startMin = (c: ClassItem) => periodStarts[c.start - 1];
-export const endMin = (c: ClassItem) => periodStarts[c.start + c.span - 2] + PERIOD_LEN;
+export const startMin = (c: ClassItem) => periodStarts[c.start - 1] ?? periodStarts[0];
+export const endMin = (c: ClassItem) => (periodStarts[c.start + c.span - 2] ?? periodStarts[periodStarts.length - 1]) + PERIOD_LEN;
 
 export function titleOf(c: ClassItem) {
   if (c.title) return c.title;
@@ -36,7 +74,7 @@ export function dur(m: number) {
 }
 
 export function classesFor(day: number, batch: Batch) {
-  return schedule
+  return activeSchedule
     .filter((c) => c.day === day && (!c.batch || c.batch === batch))
     .sort((a, b) => a.start - b.start);
 }

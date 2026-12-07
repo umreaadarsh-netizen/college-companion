@@ -4,16 +4,21 @@ import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { colors } from '../../theme/colors';
 import { subjects } from '../../constants/subjects';
-import { Batch } from '../../constants/timetable';
 import { remainingByClass, projection } from '../../utils/semester';
-import { MONTHS, monthGrid, pad } from '../../utils/dates';
-import { Hist, loadHist, saveHist, removeLast, dateKey, TARGET } from '../../utils/attendance';
+import { MONTHS, monthGrid, ymd } from '../../utils/dates';
+import { Batch, ClassItem } from '../../constants/timetable';
+import { classesFor, subjectColor, titleOf } from '../../utils/schedule';
+import {
+  Hist, Marks, loadHist, saveHist, loadMarks, saveMarks, loadHolidays, saveHolidays,
+  removeLast, dateKey, nextHistId, TARGET,
+} from '../../utils/attendance';
 
 const KEY = 'attendance_v1';
 
 type Rec = { a: number; t: number; log: ('P' | 'A')[] };
 type Data = Record<string, Rec>;
 const empty = (): Rec => ({ a: 0, t: 0, log: [] });
+const classKey = (c: ClassItem) => c.day + '-' + c.start + '-' + (c.batch || 'all');
 
 function info(r: Rec) {
   if (r.t === 0) return { pct: null as number | null, text: 'No classes marked yet', color: colors.textDim };
@@ -32,12 +37,14 @@ export default function AttendanceView() {
   const [tab, setTab] = useState<'subjects' | 'calendar'>('subjects');
   const [data, setData] = useState<Data>({});
   const [hist, setHist] = useState<Hist>({});
+  const [marks, setMarks] = useState<Marks>({});
+  const [holidays, setHolidays] = useState<string[]>([]);
   const [batch, setBatch] = useState<Batch>('A');
   const [editing, setEditing] = useState<string | null>(null);
   const [ea, setEa] = useState('');
   const [et, setEt] = useState('');
 
-  const now = new Date();
+  const [now] = useState(() => new Date());
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth());
   const [picked, setPicked] = useState<string | null>(null);
@@ -46,6 +53,8 @@ export default function AttendanceView() {
     AsyncStorage.getItem(KEY).then((d) => d && setData(JSON.parse(d))).catch(() => {});
     AsyncStorage.getItem('batch_v1').then((b) => { if (b === 'A' || b === 'B') setBatch(b); }).catch(() => {});
     loadHist().then(setHist);
+    loadMarks().then(setMarks);
+    loadHolidays().then(setHolidays);
   }, []);
 
   function save(next: Data) {
@@ -61,8 +70,57 @@ export default function AttendanceView() {
     save({ ...data, [n]: { a: r.a + (type === 'P' ? 1 : 0), t: r.t + 1, log: [...r.log, type] } });
     const dk = dateKey(new Date());
     const next: Hist = Object.assign({}, hist);
-    next[dk] = (next[dk] || []).concat([{ k: 'm' + Date.now(), s: n, t: type }]);
+    next[dk] = (next[dk] || []).concat([{ k: nextHistId(), s: n, t: type }]);
     saveH(next);
+  }
+
+  function markTodayClass(c: ClassItem, type: 'P' | 'A') {
+    const dk = dateKey(now);
+    const key = classKey(c);
+    const cur = marks[dk] && marks[dk][key];
+    const old = get(c.subject);
+    const rec = { a: old.a, t: old.t, log: old.log.slice() };
+
+    if (cur) {
+      rec.t -= 1;
+      if (cur === 'P') rec.a -= 1;
+      const idx = rec.log.lastIndexOf(cur);
+      if (idx >= 0) rec.log.splice(idx, 1);
+    }
+
+    const day = Object.assign({}, marks[dk] || {});
+    if (cur === type) {
+      delete day[key];
+    } else {
+      rec.t += 1;
+      if (type === 'P') rec.a += 1;
+      rec.log.push(type);
+      day[key] = type;
+    }
+
+    const nextData = Object.assign({}, data, { [c.subject]: rec });
+    const nextMarks: Marks = {};
+    Object.keys(marks).slice(-10).forEach((k) => { nextMarks[k] = marks[k]; });
+    nextMarks[dk] = day;
+
+    const nextHist: Hist = Object.assign({}, hist);
+    const dayList = (nextHist[dk] || []).filter((e) => e.k !== key);
+    if (cur !== type) dayList.push({ k: key, s: c.subject, t: type });
+    if (dayList.length) nextHist[dk] = dayList; else delete nextHist[dk];
+
+    save(nextData);
+    setMarks(nextMarks);
+    saveMarks(nextMarks);
+    saveH(nextHist);
+  }
+
+  function toggleTodayHoliday() {
+    const todayIso = ymd(now);
+    const next = holidays.includes(todayIso)
+      ? holidays.filter((d) => d !== todayIso)
+      : holidays.concat([todayIso]);
+    setHolidays(next);
+    saveHolidays(next);
   }
 
   function undo(n: string) {
@@ -92,7 +150,11 @@ export default function AttendanceView() {
   const totalA = subjects.reduce((s, x) => s + get(x.name).a, 0);
   const totalT = subjects.reduce((s, x) => s + get(x.name).t, 0);
   const overall = totalT ? (totalA / totalT) * 100 : null;
-  const left = remainingByClass(batch);
+  const left = remainingByClass(batch, now, holidays);
+  const trackedNames: string[] = subjects.map((x) => x.name);
+  const todayClasses = classesFor(now.getDay(), batch).filter((c) => trackedNames.includes(c.subject));
+  const todayDk = dateKey(now);
+  const isHoliday = holidays.includes(ymd(now));
 
   // ---------- calendar ----------
   const dayKey = (d: number) => year + '-' + (month + 1) + '-' + d;
@@ -129,6 +191,33 @@ export default function AttendanceView() {
             <Text style={st.oValue}>{overall === null ? '--' : overall.toFixed(1) + '%'}</Text>
             <Text style={st.oSub}>{totalA} attended of {totalT} classes. Target {TARGET}%</Text>
           </View>
+
+          {todayClasses.length > 0 && (
+            <View style={st.todayBox}>
+              <View style={st.todayTop}>
+                <Text style={st.todayLabel}>TODAY&apos;S CLASSES (BATCH {batch})</Text>
+                <TouchableOpacity onPress={toggleTodayHoliday} style={[st.holBtn, isHoliday && { backgroundColor: '#FFC40033', borderColor: '#FFC400' }]}>
+                  <Text style={[st.holText, isHoliday && { color: '#FFC400' }]}>{isHoliday ? 'Holiday ✓' : 'Mark holiday'}</Text>
+                </TouchableOpacity>
+              </View>
+              {!isHoliday && todayClasses.map((c, idx) => {
+                const cur = marks[todayDk] && marks[todayDk][classKey(c)];
+                return (
+                  <View key={classKey(c)} style={[st.tRow, idx > 0 && { borderTopWidth: 1, borderTopColor: colors.border }]}>
+                    <View style={[st.tDot, { backgroundColor: subjectColor(c.subject) }]} />
+                    <Text style={st.tName} numberOfLines={1}>{titleOf(c)}</Text>
+                    <TouchableOpacity onPress={() => markTodayClass(c, 'P')} style={[st.tpBtn, cur === 'P' && { backgroundColor: '#00E676' }]}>
+                      <Ionicons name="checkmark" size={16} color={cur === 'P' ? '#04210F' : '#00E676'} />
+                    </TouchableOpacity>
+                    <TouchableOpacity onPress={() => markTodayClass(c, 'A')} style={[st.taBtn, cur === 'A' && { backgroundColor: '#FF5252' }]}>
+                      <Ionicons name="close" size={16} color={cur === 'A' ? '#fff' : '#FF5252'} />
+                    </TouchableOpacity>
+                  </View>
+                );
+              })}
+              {isHoliday && <Text style={st.holHint}>Today is excluded from remaining-classes estimates.</Text>}
+            </View>
+          )}
 
           {subjects.map((s) => {
             const r = get(s.name);
@@ -190,7 +279,7 @@ export default function AttendanceView() {
             );
           })}
           <Text style={st.note}>
-            "Classes left" counts your timetable from today to the last teaching day (5 Jan 2027), skipping the sessional exam weeks. It ignores holidays and cancelled classes, so treat it as an estimate.
+            &quot;Classes left&quot; counts your timetable from today to the last teaching day (5 Jan 2027), skipping exam weeks and marked holidays. Treat it as an estimate.
           </Text>
         </ScrollView>
       ) : (
@@ -333,4 +422,15 @@ const st = StyleSheet.create({
   mLabel: { color: colors.textDim, fontSize: 12, marginTop: 10, marginBottom: 6, fontWeight: '600' },
   input: { backgroundColor: '#1E1E2A', color: colors.text, borderRadius: 12, paddingHorizontal: 14, height: 46, fontSize: 18 },
   mBtn: { flex: 1, height: 46, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  todayBox: { backgroundColor: colors.card, borderRadius: 18, borderWidth: 1, borderColor: colors.border, padding: 14, marginBottom: 14 },
+  todayTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
+  todayLabel: { color: colors.textDim, fontSize: 11, fontWeight: '800', letterSpacing: 1.1 },
+  holBtn: { borderRadius: 10, borderWidth: 1, borderColor: colors.border, backgroundColor: '#1E1E2A', paddingHorizontal: 10, paddingVertical: 4 },
+  holText: { color: colors.textDim, fontSize: 11, fontWeight: '700' },
+  holHint: { color: colors.textDim, fontSize: 12, marginTop: 4 },
+  tRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 8 },
+  tDot: { width: 8, height: 8, borderRadius: 4, marginRight: 10 },
+  tName: { flex: 1, color: colors.text, fontSize: 14, fontWeight: '600' },
+  tpBtn: { width: 34, height: 32, borderRadius: 9, borderWidth: 1, borderColor: '#00E67666', alignItems: 'center', justifyContent: 'center', marginLeft: 8 },
+  taBtn: { width: 34, height: 32, borderRadius: 9, borderWidth: 1, borderColor: '#FF525266', alignItems: 'center', justifyContent: 'center', marginLeft: 6 },
 });

@@ -10,6 +10,8 @@ import SnippetsView from '../features/study/SnippetsView';
 import RemindersView from '../features/study/RemindersView';
 import ExpensesView from '../features/expenses/ExpensesView';
 import CustomizeHomeView from '../features/home/CustomizeHomeView';
+import ContactsView from '../features/more/ContactsView';
+import BackupView from '../features/more/BackupView';
 
 const ai = [
   { id: 'cp9', title: 'CP9 AI Assistant', sub: 'Ask doubts, send photos, get explanations', icon: 'sparkles', color: '#6C4CF0', ready: true },
@@ -31,8 +33,8 @@ const settings = [
 ];
 
 const soon = [
-  { id: 'contacts', title: 'Contacts', sub: 'Faculty, friends, hostel', icon: 'call', color: '#26C6DA', ready: false },
-  { id: 'backup', title: 'Backup', sub: 'Save your data safely', icon: 'cloud-upload', color: '#FF9100', ready: false },
+  { id: 'contacts', title: 'Contacts', sub: 'Faculty, friends, hostel & campus', icon: 'call', color: '#26C6DA', ready: true },
+  { id: 'backup', title: 'Backup & Restore', sub: 'Export and restore your app data', icon: 'cloud-upload', color: '#FF9100', ready: true },
 ];
 
 type Item = (typeof study)[number];
@@ -41,11 +43,11 @@ export default function MoreScreen() {
   const [view, setView] = useState<string>('hub');
   const route = useRoute<any>();
   const nav = useNavigation<any>();
+  const openParam = route.params?.open;
   useFocusEffect(
     useCallback(() => {
-      const o = route.params && route.params.open;
-      if (o) { setView(o); nav.setParams({ open: undefined }); }
-    }, [route.params])
+      if (openParam) { setView(openParam); nav.setParams({ open: undefined }); }
+    }, [nav, openParam])
   );
   const current = [...ai, ...study, ...life, ...settings, ...soon].find((i) => i.id === view);
 
@@ -89,6 +91,10 @@ export default function MoreScreen() {
         <ExpensesView />
       ) : view === 'customize' ? (
         <CustomizeHomeView />
+      ) : view === 'contacts' ? (
+        <ContactsView />
+      ) : view === 'backup' ? (
+        <BackupView />
       ) : (
         <ScrollView contentContainerStyle={{ padding: 20, paddingTop: 6 }} showsVerticalScrollIndicator={false}>
           <Text style={styles.group}>AI</Text>
@@ -99,7 +105,7 @@ export default function MoreScreen() {
           {life.map(row)}
           <Text style={[styles.group, { marginTop: 10 }]}>SETTINGS</Text>
           {settings.map(row)}
-          <Text style={[styles.group, { marginTop: 10 }]}>COMING LATER</Text>
+          <Text style={[styles.group, { marginTop: 10 }]}>CAMPUS & DATA</Text>
           {soon.map(row)}
         </ScrollView>
       )}
