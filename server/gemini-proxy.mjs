@@ -117,17 +117,11 @@ export function createProxyServer() {
     }
 
     try {
-      if (req.method === 'GET' && urlPath === '/api/models') {
-        const upstream = await forwardToGemini('/models?pageSize=200', apiKey);
-        sendJson(res, upstream.status, upstream.json);
-        return;
-      }
-
       if (req.method === 'POST' && urlPath === '/api/chat') {
         const payload = await readJsonBody(req);
-        const model = typeof payload.model === 'string' ? payload.model.trim() : '';
+        const model = typeof payload.model === 'string' && payload.model.trim() ? payload.model.trim() : 'gemini-2.5-flash';
         if (!/^[a-zA-Z0-9._-]+$/.test(model)) {
-          sendJson(res, 400, { error: { message: 'Invalid or missing model name.' } });
+          sendJson(res, 400, { error: { message: 'Invalid model name.' } });
           return;
         }
         if (!Array.isArray(payload.contents) || payload.contents.length === 0) {

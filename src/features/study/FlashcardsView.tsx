@@ -3,17 +3,14 @@ import {
   View, Text, StyleSheet, TouchableOpacity, ScrollView, Modal, TextInput, Alert, ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Speech from 'expo-speech';
 import { colors } from '../../theme/colors';
 import { subjects } from '../../constants/subjects';
-import { ask, DEFAULT_GEMINI_MODEL, getKey, isProxyMode, speechCleanText } from '../../utils/gemini';
+import { ask, getKey, isProxyMode, speechCleanText } from '../../utils/gemini';
 import { Note, loadNotes } from '../notes/store';
 import {
   Flashcard, buildFormulaCards, loadFlashcards, parseAiFlashcards, saveFlashcards, uid,
 } from './flashcardsStore';
-
-const SET_KEY = 'cp9_settings_v1';
 
 export default function FlashcardsView() {
   const [cards, setCards] = useState<Flashcard[]>([]);
@@ -150,15 +147,6 @@ export default function FlashcardsView() {
     }
     setAiBusy(true);
     try {
-      let model = DEFAULT_GEMINI_MODEL;
-      try {
-        const st = await AsyncStorage.getItem(SET_KEY);
-        if (st) {
-          const parsed = JSON.parse(st);
-          if (typeof parsed.model === 'string' && parsed.model) model = parsed.model;
-        }
-      } catch {}
-
       const prompt = [
         `Convert the following student note (${n.subject} - ${n.title}) into 6 concise exam flashcards.`,
         'Output ONLY a strict JSON array: [{"front":"Question or concept","back":"Clear concise answer or formula"}].',
@@ -166,10 +154,10 @@ export default function FlashcardsView() {
         n.body || n.title,
       ].join('\n');
 
-      const res = await ask(key, model, 'You create concise engineering exam flashcards and return strict JSON arrays only.', [
+      const replyText = await ask(key, 'You create concise engineering exam flashcards and return strict JSON arrays only.', [
         { role: 'user', text: prompt },
       ]);
-      const created = parseAiFlashcards(res.text, n.subject);
+      const created = parseAiFlashcards(replyText, n.subject);
       upd([...created, ...cards]);
       setSubject(n.subject);
       setIdx(0);

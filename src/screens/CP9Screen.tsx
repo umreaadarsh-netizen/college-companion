@@ -20,8 +20,8 @@ import { buildAppContext } from '../utils/appContext';
 import { Cp9Action, describeAction, executeCp9Action, parseActionFromReply } from '../utils/aiActions';
 import { loadCustomSchedule } from '../utils/schedule';
 import {
-  DEFAULT_GEMINI_MODEL, ErrorKind, GeminiError, Msg,
-  getKey, setKey, clearKey, listModels, pickDefault, ask, isProxyMode, getProxyUrl, speechCleanText,
+  GEMINI_MODEL, ErrorKind, GeminiError, Msg,
+  getKey, setKey, clearKey, testModel, ask, isProxyMode, getProxyUrl, speechCleanText,
 } from '../utils/gemini';
 
 type UiMsg = {
@@ -40,7 +40,7 @@ type UiMsg = {
   actionDone?: string;
 };
 type Pending = { uri: string; mime: string; data: string };
-type Settings = { model: string; style: 'short' | 'detailed'; autoSpeak: boolean };
+type Settings = { style: 'short' | 'detailed'; autoSpeak: boolean };
 
 const CHAT_KEY = 'cp9_chat_v1';
 const SET_KEY = 'cp9_settings_v1';
@@ -134,7 +134,7 @@ export default function CP9Screen() {
   const proxyMode = isProxyMode();
   const [key, setKeyState] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
-  const [settings, setSettings] = useState<Settings>({ model: DEFAULT_GEMINI_MODEL, style: 'short', autoSpeak: false });
+  const [settings, setSettings] = useState<Settings>({ style: 'short', autoSpeak: false });
   const [msgs, setMsgs] = useState<UiMsg[]>([]);
   const [input, setInput] = useState('');
   const [img, setImg] = useState<Pending | null>(null);
@@ -150,7 +150,6 @@ export default function CP9Screen() {
   const [keyInput, setKeyInput] = useState('');
   const [keyBusy, setKeyBusy] = useState(false);
   const [keyError, setKeyError] = useState('');
-  const [models, setModels] = useState<string[]>([]);
   const [copied, setCopied] = useState<string | null>(null);
   const [showScrollBottom, setShowScrollBottom] = useState(false);
 
@@ -176,14 +175,12 @@ export default function CP9Screen() {
       if (!active) return;
       setKeyState(k);
 
-      let savedModel = DEFAULT_GEMINI_MODEL;
       let savedStyle: Settings['style'] = 'short';
       let savedAutoSpeak = false;
       try {
         const st = await AsyncStorage.getItem(SET_KEY);
         if (st) {
           const parsed = JSON.parse(st);
-          if (typeof parsed.model === 'string' && parsed.model.trim()) savedModel = parsed.model.trim();
           if (parsed.style === 'detailed' || parsed.style === 'short') savedStyle = parsed.style;
           if (typeof parsed.autoSpeak === 'boolean') savedAutoSpeak = parsed.autoSpeak;
         }
@@ -194,30 +191,19 @@ export default function CP9Screen() {
         }
       } catch {}
 
-      if (active) setSettings({ model: savedModel, style: savedStyle, autoSpeak: savedAutoSpeak });
+      if (active) setSettings({ style: savedStyle, autoSpeak: savedAutoSpeak });
 
       if (proxyMode || k) {
-        try {
-          const available = await listModels(k);
-          if (!active) return;
-          setModels(available);
-          if (available.length > 0 && available.indexOf(savedModel) < 0) {
-            const validModel = pickDefault(available);
-            setSettings({ model: validModel, style: savedStyle, autoSpeak: savedAutoSpeak });
-            AsyncStorage.setItem(SET_KEY, JSON.stringify({ model: validModel, style: savedStyle, autoSpeak: savedAutoSpeak })).catch(() => {});
+        testModel(k).catch((e: any) => {
+          if (active && e instanceof GeminiError && e.kind === 'auth') {
+            setKeyError(e.message);
           }
-        } catch {}
+        });
       }
       if (active) setReady(true);
     })();
     return () => { active = false; };
   }, [proxyMode]);
-
-  useEffect(() => {
-    if (showSettings && connected && models.length === 0 && !keyBusy) {
-      listModels(key).then((list) => { if (list.length) setModels(list); }).catch(() => {});
-    }
-  }, [showSettings, connected, models.length, keyBusy, key]);
 
   useEffect(() => {
     const id = setTimeout(() => {
@@ -319,16 +305,7 @@ export default function CP9Screen() {
     }
   }
 
-  // ---------- key and models ----------
-  async function refreshModels(k: string | null, keepCurrent: boolean) {
-    const list = await listModels(k);
-    setModels(list);
-    if (list.length === 0) throw new Error('No chat models were found for this configuration.');
-    if (!keepCurrent || list.indexOf(settings.model) < 0) {
-      saveSettings({ ...settings, model: pickDefault(list) });
-    }
-  }
-
+  // ---------- key validation ----------
   async function handleSaveKey() {
     const k = keyInput.trim();
     if (k.length < 20) {
@@ -338,14 +315,14 @@ export default function CP9Screen() {
     setKeyBusy(true);
     setKeyError('');
     try {
-      await refreshModels(k, false);
+      await testModel(k);
       await setKey(k);
       setKeyState(k);
       setKeyInput('');
       setEditingKey(false);
       setShowSettings(false);
     } catch (e: any) {
-      setKeyError(e && e.message ? e.message : 'Could not validate this API key.');
+      setKeyError(e && e.message ? e.message : "Your API key can't use this model. Please replace your key.");
     } finally {
       setKeyBusy(false);
     }
@@ -361,23 +338,10 @@ export default function CP9Screen() {
           await clearKey();
           setKeyState(null);
           setEditingKey(false);
-          setModels([]);
+          setKeyError('');
         },
       },
     ]);
-  }
-
-  async function reloadModels() {
-    if (!connected) return;
-    setKeyBusy(true);
-    setKeyError('');
-    try {
-      await refreshModels(key, true);
-    } catch (e: any) {
-      setKeyError(e && e.message ? e.message : 'Could not load models.');
-    } finally {
-      setKeyBusy(false);
-    }
   }
 
   // ---------- photo & diagram ----------
@@ -511,13 +475,9 @@ export default function CP9Screen() {
       });
 
       const system = await buildSystem(settings.style);
-      const result = await ask(key, settings.model, system, hist);
+      const replyText = await ask(key, system, hist);
 
-      if (result.model && result.model !== settings.model) {
-        saveSettings({ ...settings, model: result.model });
-      }
-
-      const parsed = parseActionFromReply(result.text);
+      const parsed = parseActionFromReply(replyText);
       const botId = uid();
       const botText = parsed.text || 'Here is the action ready to save:';
       const out = next.concat([{
@@ -697,30 +657,6 @@ export default function CP9Screen() {
             />
           </View>
 
-          <Text style={[s.group, { marginTop: 22 }]}>MODEL</Text>
-          <View style={s.box}>
-            <Text style={s.help}>
-              Active model: <Text style={{ color: colors.text, fontWeight: '800' }}>{settings.model}</Text>{'\n'}
-              Flash-Lite models have the most generous free limits. Standard Flash models handle harder reasoning.
-            </Text>
-            {models.length > 0 && (
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 10 }}>
-                {models.slice(0, 10).map((m) => (
-                  <TouchableOpacity
-                    key={m}
-                    onPress={() => saveSettings({ ...settings, model: m })}
-                    style={[s.chip, settings.model === m && { backgroundColor: PURPLE, borderColor: PURPLE }]}
-                  >
-                    <Text style={{ color: settings.model === m ? '#fff' : colors.text, fontSize: 12, fontWeight: '700' }}>{m}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-            )}
-            <TouchableOpacity style={[s.smallBtn, { marginTop: 12 }, keyBusy && { opacity: 0.6 }]} disabled={keyBusy} onPress={reloadModels}>
-              {keyBusy ? <ActivityIndicator color={colors.accent} /> : <Text style={s.smallBtnText}>{models.length ? 'Refresh model list' : 'Load available models'}</Text>}
-            </TouchableOpacity>
-          </View>
-
           <Text style={[s.group, { marginTop: 22 }]}>ANSWER STYLE</Text>
           <View style={{ flexDirection: 'row' }}>
             {(['short', 'detailed'] as const).map((st) => (
@@ -850,7 +786,7 @@ export default function CP9Screen() {
                           <Text style={[s.copyText, { color: '#B39DFF' }]}>Retry</Text>
                         </TouchableOpacity>
                       )}
-                      {(m.errorKind === 'auth' || m.errorKind === 'model' || !m.errorKind) && (
+                      {(m.errorKind === 'auth' || !m.errorKind) && (
                         <TouchableOpacity onPress={() => setShowSettings(true)} style={s.copyBtn}>
                           <Ionicons name="settings-outline" size={15} color={colors.accent} />
                           <Text style={s.copyText}>Open settings</Text>
@@ -987,7 +923,7 @@ export default function CP9Screen() {
             <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 1 }}>
               <View style={[s.statusDot, { backgroundColor: connected ? '#00E676' : '#FF5252' }]} />
               <Text style={s.model} numberOfLines={1}>
-                {needsSetup ? 'Not connected' : (proxyMode ? 'Proxy • ' : '') + settings.model}
+                {needsSetup ? 'Not connected' : (proxyMode ? 'Proxy • ' : '') + GEMINI_MODEL}
               </Text>
             </View>
           )}
@@ -1085,7 +1021,6 @@ const s = StyleSheet.create({
   smallBtn: { height: 42, borderRadius: 12, backgroundColor: '#1E1E2A', alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
   smallBtnText: { color: colors.accent, fontWeight: '700', fontSize: 13 },
   error: { color: '#FF8A8A', fontSize: 13, lineHeight: 19, marginTop: 10 },
-  chip: { borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: '#1E1E2A', paddingHorizontal: 10, paddingVertical: 8, marginRight: 8, marginBottom: 8 },
   styleBtn: { flex: 1, height: 46, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center', marginRight: 10 },
   privacy: { color: colors.textDim, fontSize: 12, lineHeight: 18, marginTop: 22 },
   actionCard: { marginTop: 10, borderRadius: 12, borderWidth: 1, borderColor: '#5B3FD466', backgroundColor: '#1A1530', padding: 10 },

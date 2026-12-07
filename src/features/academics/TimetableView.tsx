@@ -14,11 +14,10 @@ import {
   getSchedule, loadCustomSchedule, saveCustomSchedule, resetCustomSchedule, hasCustomSchedule,
 } from '../../utils/schedule';
 import { rescheduleAll } from '../../utils/reminders';
-import { ask, DEFAULT_GEMINI_MODEL, getKey, isProxyMode } from '../../utils/gemini';
+import { ask, getKey, isProxyMode } from '../../utils/gemini';
 
 const NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const KINDS: ClassItem['kind'][] = ['Lecture', 'Lab', 'Tutorial'];
-const SET_KEY = 'cp9_settings_v1';
 
 type EditSlot = {
   orig?: ClassItem;
@@ -205,15 +204,6 @@ export default function TimetableView() {
       if (!asset?.base64) return;
 
       setScanning(true);
-      let model = DEFAULT_GEMINI_MODEL;
-      try {
-        const st = await AsyncStorage.getItem(SET_KEY);
-        if (st) {
-          const parsed = JSON.parse(st);
-          if (typeof parsed.model === 'string' && parsed.model) model = parsed.model;
-        }
-      } catch {}
-
       const prompt = [
         'Extract this college timetable image into a JSON array of objects ONLY (no markdown, no explanation).',
         'Period numbers: 1=10:15-11:00, 2=11:00-11:45, 3=11:45-12:30, 4=1:15-2:00, 5=2:00-2:45, 6=2:45-3:30, 7=3:30-4:15.',
@@ -222,11 +212,11 @@ export default function TimetableView() {
         'Schema per item: {"day":1,"start":1,"span":1,"kind":"Lecture|Lab|Tutorial","subject":"Civil","title":"","code":"BT-204","teacher":"Prof. Name","room":"209","batch":"A|B (omit if for all)"}.',
       ].join('\n');
 
-      const res = await ask(key, model, 'You are a precise OCR timetable parser that outputs strict JSON arrays.', [
+      const replyText = await ask(key, 'You are a precise OCR timetable parser that outputs strict JSON arrays.', [
         { role: 'user', text: prompt, image: { mime: asset.mimeType || 'image/jpeg', data: asset.base64 } },
       ]);
 
-      const parsed = sanitizeScannedSchedule(res.text);
+      const parsed = sanitizeScannedSchedule(replyText);
       Alert.alert(
         'Timetable scanned',
         `Found ${parsed.length} class slots. Apply this as your active timetable?`,

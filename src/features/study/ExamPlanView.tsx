@@ -1,17 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Alert, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { colors } from '../../theme/colors';
 import { subjects } from '../../constants/subjects';
 import { label as eventLabel, range as eventRange } from '../../constants/calendar';
-import { ask, DEFAULT_GEMINI_MODEL, getKey, isProxyMode } from '../../utils/gemini';
+import { ask, getKey, isProxyMode } from '../../utils/gemini';
 import { buildAppContext } from '../../utils/appContext';
 import {
   ExamPlan, generateOfflineStudyPlan, getNextExam, loadExamPlan, parseAiStudyPlan, saveExamPlan,
 } from '../../utils/examPlanner';
-
-const SET_KEY = 'cp9_settings_v1';
 
 export default function ExamPlanView() {
   const [plan, setPlan] = useState<ExamPlan | null>(null);
@@ -39,15 +36,6 @@ export default function ExamPlanView() {
     }
     setAiBusy(true);
     try {
-      let model = DEFAULT_GEMINI_MODEL;
-      try {
-        const st = await AsyncStorage.getItem(SET_KEY);
-        if (st) {
-          const parsed = JSON.parse(st);
-          if (typeof parsed.model === 'string' && parsed.model) model = parsed.model;
-        }
-      } catch {}
-
       const appData = await buildAppContext(new Date());
       const examTitle = nextExam ? nextExam.title : 'II Sessional Exam';
       const examStart = nextExam ? nextExam.start : plan?.examStart || '2026-12-29';
@@ -61,11 +49,11 @@ export default function ExamPlanView() {
         appData,
       ].join('\n');
 
-      const res = await ask(key, model, 'You are an expert B.Tech study planner returning strict JSON arrays only.', [
+      const replyText = await ask(key, 'You are an expert B.Tech study planner returning strict JSON arrays only.', [
         { role: 'user', text: prompt },
       ]);
 
-      const nextPlan = parseAiStudyPlan(res.text, examTitle, examStart);
+      const nextPlan = parseAiStudyPlan(replyText, examTitle, examStart);
       await saveExamPlan(nextPlan);
       setPlan(nextPlan);
     } catch (e: any) {

@@ -4,28 +4,15 @@ import * as SecureStore from 'expo-secure-store';
 const BASE = 'https://generativelanguage.googleapis.com/v1beta';
 const KEY_NAME = 'cp9_gemini_key';
 
-export const GEMINI_MODELS = [
-  'gemini-2.5-flash',
-  'gemini-2.5-flash-lite',
-  'gemini-2.0-flash',
-  'gemini-2.0-flash-lite',
-] as const;
-
-export const DEFAULT_GEMINI_MODEL = GEMINI_MODELS[0];
-
-const MODEL_PREFERENCE: string[] = [
-  ...GEMINI_MODELS,
-  'gemini-flash-latest',
-  'gemini-flash-lite-latest',
-  'gemini-2.5-flash-preview-05-20',
-  'gemini-2.0-flash-001',
-];
+// Single model used across all CP9 features (chat, diagram scan, voice, timetable scan, flashcards, study plan)
+export const GEMINI_MODEL = 'gemini-2.5-flash';
 
 export type Img = { mime: string; data: string };
 export type Msg = { role: 'user' | 'model'; text: string; image?: Img; audio?: Img };
-export type ErrorKind = 'network' | 'auth' | 'model' | 'rate_limit' | 'content' | 'server' | 'unknown';
+export type ErrorKind = 'network' | 'auth' | 'rate_limit' | 'content' | 'server' | 'unknown';
 
 let memoryKey: string | null = null;
+let verifiedKeySig: string | null = null;
 
 export function getProxyUrl(): string {
   return (process.env.EXPO_PUBLIC_AI_PROXY_URL || '').trim().replace(/\/+$/, '');
@@ -58,6 +45,7 @@ export async function setKey(k: string): Promise<void> {
 
 export async function clearKey(): Promise<void> {
   memoryKey = null;
+  verifiedKeySig = null;
   if (Platform.OS === 'web') return;
   try {
     await SecureStore.deleteItemAsync(KEY_NAME);
@@ -85,36 +73,29 @@ function classifyError(status: number, text: string): { message: string; kind: E
   }
   if (status === 400 && (t.includes('api key') || t.includes('api_key'))) {
     return {
-      message: 'Your Gemini key was rejected. Open CP9 settings and paste a valid key.',
+      message: 'Your Gemini key was rejected. Please replace your key in CP9 settings.',
       kind: 'auth',
     };
   }
-  if (status === 401 || status === 403) {
-    return {
-      message: 'Your Gemini key is not authorized. Check it in CP9 settings or create a new one in Google AI Studio.',
-      kind: 'auth',
-    };
-  }
-  const isModelNotSupported =
+  if (
+    status === 401 ||
+    status === 403 ||
     status === 404 ||
     (status === 400 &&
       (t.includes('not found') ||
         t.includes('not supported') ||
         t.includes('not available') ||
         t.includes('unknown model') ||
-        t.includes('invalid model')));
-
-  if (isModelNotSupported) {
+        t.includes('invalid model')))
+  ) {
     return {
-      message: text
-        ? `Model unavailable (${text}). Open CP9 settings and tap Refresh model list.`
-        : 'This model is not available for your key. Open CP9 settings and pick another model.',
-      kind: 'model',
+      message: "Your API key can't use this model. Please replace your key.",
+      kind: 'auth',
     };
   }
   if (status === 429) {
     return {
-      message: 'Too many requests, or the free limit is temporarily reached. Wait a moment and tap Retry, or pick a Flash-Lite model in settings.',
+      message: 'Too many requests, or the free limit is temporarily reached. Wait a moment and tap Retry.',
       kind: 'rate_limit',
     };
   }
@@ -189,63 +170,25 @@ async function callProxy(endpoint: string, body?: object): Promise<any> {
   );
 }
 
-function modelVersion(name: string): number {
-  const m = name.match(/gemini-(\d+(?:\.\d+)?)/);
-  return m ? parseFloat(m[1]) : 0;
-}
-
-function isPreview(name: string): boolean {
-  return /(preview|exp|experimental)/.test(name);
-}
-
-// Models this key/proxy can use for chat, ordered with most reliable free-tier models first.
-export async function listModels(key?: string | null): Promise<string[]> {
-  const j = isProxyMode()
-    ? await callProxy('/api/models')
-    : key
-      ? await callDirect('/models?pageSize=200', key)
-      : (() => { throw new GeminiError('Add your Gemini API key in CP9 settings first.', 401, 'auth'); })();
-
-  const all: any[] = (j && j.models) || [];
-  const names = all
-    .filter((m) => (m.supportedGenerationMethods || []).indexOf('generateContent') >= 0)
-    .map((m) => String(m.name).replace('models/', ''))
-    .filter((n) => n.indexOf('gemini') === 0)
-    .filter((n) => !/(image|tts|embedding|robotics|live|audio|computer|native|vision|aqa|veo|imagen)/.test(n))
-    .filter((n) => n.indexOf('flash') >= 0 || n.indexOf('pro') >= 0);
-
-  return names.sort((a, b) => {
-    const pa = MODEL_PREFERENCE.indexOf(a);
-    const pb = MODEL_PREFERENCE.indexOf(b);
-    if (pa >= 0 || pb >= 0) return (pa < 0 ? 999 : pa) - (pb < 0 ? 999 : pb);
-
-    const pva = isPreview(a) ? 1 : 0;
-    const pvb = isPreview(b) ? 1 : 0;
-    if (pva !== pvb) return pva - pvb;
-
-    const va = modelVersion(a);
-    const vb = modelVersion(b);
-    if (va !== vb) return vb - va;
-
-    const rank = (n: string) => (n.includes('flash-lite') ? 0 : n.includes('flash') ? 1 : 2);
-    const ra = rank(a);
-    const rb = rank(b);
-    if (ra !== rb) return ra - rb;
-
-    return a.localeCompare(b);
-  });
-}
-
-// Picks a sensible starting model: stable Flash-Lite first, then stable Flash, then best available.
-export function pickDefault(models: string[]): string {
-  for (const preferred of MODEL_PREFERENCE) {
-    if (models.indexOf(preferred) >= 0) return preferred;
+// Verifies that the configured key/proxy can generate content with GEMINI_MODEL before using it.
+export async function testModel(key?: string | null): Promise<void> {
+  const proxy = isProxyMode();
+  if (!proxy && !key) {
+    throw new GeminiError('Add your Gemini API key in CP9 settings first.', 401, 'auth');
   }
-  const lite = models.filter((n) => n.includes('flash-lite') && !isPreview(n));
-  const liteAny = models.filter((n) => n.includes('flash-lite'));
-  const flash = models.filter((n) => n.includes('flash') && !isPreview(n));
-  const pool = lite.length ? lite : liteAny.length ? liteAny : flash.length ? flash : models;
-  return pool.length ? pool[0] : DEFAULT_GEMINI_MODEL;
+
+  const probe = {
+    contents: [{ role: 'user', parts: [{ text: 'Reply with OK' }] }],
+    generationConfig: { temperature: 0, maxOutputTokens: 8 },
+  };
+
+  if (proxy) {
+    await callProxy('/api/chat', { model: GEMINI_MODEL, ...probe });
+    verifiedKeySig = 'PROXY:' + getProxyUrl();
+  } else {
+    await callDirect('/models/' + encodeURIComponent(GEMINI_MODEL) + ':generateContent', key!, probe);
+    verifiedKeySig = key!;
+  }
 }
 
 export function sanitizeHistory(history: Msg[]): { role: 'user' | 'model'; parts: any[] }[] {
@@ -284,12 +227,7 @@ export function speechCleanText(markdown: string): string {
     .trim();
 }
 
-export async function ask(
-  key: string | null,
-  model: string,
-  system: string,
-  history: Msg[]
-): Promise<{ text: string; model: string }> {
+export async function ask(key: string | null, system: string, history: Msg[]): Promise<string> {
   const proxy = isProxyMode();
   if (!proxy && !key) {
     throw new GeminiError('Add your Gemini API key in CP9 settings to start chatting.', 401, 'auth');
@@ -300,62 +238,26 @@ export async function ask(
     throw new GeminiError('Please enter a question or attach a photo before sending.', 400, 'unknown');
   }
 
-  const activeModel = (model || DEFAULT_GEMINI_MODEL).trim();
+  const sig = proxy ? 'PROXY:' + getProxyUrl() : key!;
+  if (verifiedKeySig !== sig) {
+    await testModel(key);
+  }
+
   const payload = {
     systemInstruction: { parts: [{ text: system }] },
     contents,
     generationConfig: { temperature: 0.7, maxOutputTokens: 4096 },
   };
 
-  const sendForModel = (m: string) =>
-    proxy
-      ? callProxy('/api/chat', { model: m, ...payload })
-      : callDirect('/models/' + encodeURIComponent(m) + ':generateContent', key!, payload);
-
-  let usedModel = activeModel;
-  let j: any;
-
-  try {
-    j = await sendForModel(usedModel);
-  } catch (e: any) {
-    if (!(e instanceof GeminiError) || (e.kind !== 'model' && e.kind !== 'rate_limit')) {
-      throw e;
-    }
-
-    let discovered: string[] = [];
-    try {
-      discovered = await listModels(key);
-    } catch {}
-
-    const candidates = Array.from(
-      new Set([...discovered, ...MODEL_PREFERENCE].filter((c) => c && c !== usedModel))
-    ).slice(0, 5);
-
-    if (candidates.length === 0) throw e;
-
-    let lastErr: any = e;
-    let succeeded = false;
-    for (const candidate of candidates) {
-      try {
-        j = await sendForModel(candidate);
-        usedModel = candidate;
-        succeeded = true;
-        break;
-      } catch (retryErr: any) {
-        lastErr = retryErr;
-        if (!(retryErr instanceof GeminiError) || (retryErr.kind !== 'model' && retryErr.kind !== 'rate_limit')) {
-          throw retryErr;
-        }
-      }
-    }
-    if (!succeeded) throw lastErr;
-  }
+  const j = proxy
+    ? await callProxy('/api/chat', { model: GEMINI_MODEL, ...payload })
+    : await callDirect('/models/' + encodeURIComponent(GEMINI_MODEL) + ':generateContent', key!, payload);
 
   const cand = j && j.candidates && j.candidates[0];
   const parts: any[] = (cand && cand.content && cand.content.parts) || [];
   const text = parts.map((p) => (p.text ? String(p.text) : '')).join('').trim();
 
-  if (text) return { text, model: usedModel };
+  if (text) return text;
 
   const blockReason = j && j.promptFeedback && j.promptFeedback.blockReason;
   const finishReason = cand && cand.finishReason;
